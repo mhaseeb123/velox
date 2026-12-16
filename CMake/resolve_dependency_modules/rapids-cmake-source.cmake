@@ -14,12 +14,12 @@
 
 include_guard(GLOBAL)
 
-# rapids_cmake commit 8cf47a7 from 2026-11-14 (release/26.12 branch)
-set(VELOX_rapids_cmake_VERSION 26.12)
-set(VELOX_rapids_cmake_COMMIT 8cf47a7b600985f876f428ac3c335ffd2fdeeb1d)
+# rapids_cmake commit e7155c0 from 2026-12-16 (main branch)
+set(VELOX_rapids_cmake_VERSION 27.02)
+set(VELOX_rapids_cmake_COMMIT e7155c09fc54daa8c84e1e7ba7554aa2e2088182)
 set(
   VELOX_rapids_cmake_BUILD_SHA256_CHECKSUM
-  db0a0ff32e9bbca7d28edae4bd921a082d1b24a2c2465a36d252b3c0ff62473b
+  2a264209b1488d65172e66d10f17f79a86de7bb9f23811395968bdb6635a1a16
 )
 set(
   VELOX_rapids_cmake_SOURCE_URL
