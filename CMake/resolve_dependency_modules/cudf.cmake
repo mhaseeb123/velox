@@ -14,27 +14,27 @@
 
 include_guard(GLOBAL)
 
-# 4.0 is the minimum version required by cudf
-cmake_minimum_required(VERSION 4.0)
+# 4.3 is the minimum version required by cudf
+cmake_minimum_required(VERSION 4.3)
 
 include("${CMAKE_CURRENT_LIST_DIR}/rapids-cmake-source.cmake")
 
-# rmm commit 8c688be from 2026-11-17 (release/26.12 branch)
-set(VELOX_rmm_VERSION 26.12)
-set(VELOX_rmm_COMMIT 8c688befbc49f7bfbd2eebfb8733952f87ff3bfc)
+# rmm commit 93891c0 from 2026-12-15 (main branch)
+set(VELOX_rmm_VERSION 27.02)
+set(VELOX_rmm_COMMIT 93891c09ec84bbf947eb52eef2a1803d57ef562f)
 set(
   VELOX_rmm_BUILD_SHA256_CHECKSUM
-  853ebc460d5dd0af8640b3de2d18f30c85e86c80fb89c6d8faaf29302563d8f7
+  4d4236b367f1f1ef468b10a4b1f6169a2dce5c6996bef1f69b30e6f3e757b49a
 )
 set(VELOX_rmm_SOURCE_URL "https://github.com/rapidsai/rmm/archive/${VELOX_rmm_COMMIT}.tar.gz")
 velox_resolve_dependency_url(rmm)
 
-# kvikio commit d9b082b from 2026-11-14 (release/26.12 branch)
-set(VELOX_kvikio_VERSION 26.12)
-set(VELOX_kvikio_COMMIT d9b082b0423232f18a4de089b289d8f3ff84bc4b)
+# kvikio commit 958af96 from 2026-12-16 (main branch)
+set(VELOX_kvikio_VERSION 27.02)
+set(VELOX_kvikio_COMMIT 958af96f54718488e8043c97881a1194205fabce)
 set(
   VELOX_kvikio_BUILD_SHA256_CHECKSUM
-  f95fd52a06795d635474879865373cf90497916ac1d6e7276245d1efe5409e0a
+  2f8796707ac1c69334d075e9f607abd80aae0ef2e73c912125cd63157357fb21
 )
 set(
   VELOX_kvikio_SOURCE_URL
@@ -42,12 +42,12 @@ set(
 )
 velox_resolve_dependency_url(kvikio)
 
-# cudf commit 037e12a from 2026-11-18 (release/26.12 branch)
-set(VELOX_cudf_VERSION 26.12 CACHE STRING "cudf version")
-set(VELOX_cudf_COMMIT 037e12a7d232699d9bc9c7ff7030d0a83922baa3)
+# cudf commit db4ec02 from 2026-12-16 (main branch)
+set(VELOX_cudf_VERSION 27.02 CACHE STRING "cudf version")
+set(VELOX_cudf_COMMIT db4ec02b60e79dcba0caba3f0a711be7e6c59426)
 set(
   VELOX_cudf_BUILD_SHA256_CHECKSUM
-  71bcdce5debbb1c205750078e165aaf803c7a0a549b6326a4d9c5a55c944a03f
+  134e262af68f46066bed4356ec6dc276d4cad0790662a229e66adaafaa3c509b
 )
 set(VELOX_cudf_SOURCE_URL "https://github.com/rapidsai/cudf/archive/${VELOX_cudf_COMMIT}.tar.gz")
 velox_resolve_dependency_url(cudf)
@@ -91,12 +91,12 @@ if(VELOX_ENABLE_UCX_EXCHANGE)
     STATUS
     "UCX exchange enabled with UCX ${ucx_VERSION} from ${ucx_DIR} -- ucxx will be fetched"
   )
-  # ucxx commit f3e85e5 from 2026-10-14 (main branch)
-  set(VELOX_ucxx_VERSION 0.53)
-  set(VELOX_ucxx_COMMIT f3e85e580fb4349240917f85f5a6260c7f3b94f6)
+  # ucxx commit 64646fb from 2026-12-16 (main branch)
+  set(VELOX_ucxx_VERSION 0.54)
+  set(VELOX_ucxx_COMMIT 64646fb3c54fadf8459709d46df0b4bda4607cc4)
   set(
     VELOX_ucxx_BUILD_SHA256_CHECKSUM
-    63c5f8a9e7a84bab932b52d1dad82619c684a0383b3318914eba029d9b2fa9cd
+    2aa45712a20555d5f138fc2c664fb5b073b8dafa0c4549e2a30596b49ec268d1
   )
   set(VELOX_ucxx_SOURCE_URL "https://github.com/rapidsai/ucxx/archive/${VELOX_ucxx_COMMIT}.tar.gz")
   velox_resolve_dependency_url(ucxx)
