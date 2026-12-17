@@ -19,23 +19,23 @@ include("${CMAKE_CURRENT_LIST_DIR}/rapids-cmake-source.cmake")
 # kvikio, CCCL and cuco targets. Keep the commit on the same RAPIDS release as
 # cudf.cmake.
 
-# cuvs commit 7cca4c6 from 2026-12-16 (main branch)
-set(VELOX_cuvs_VERSION 27.02)
-set(VELOX_cuvs_COMMIT 7cca4c63169d0d38b5110174b26ea7feb6e8f2e6)
+# cuvs commit facd61d from 2026-10-15 (main branch)
+set(VELOX_cuvs_VERSION 26.12)
+set(VELOX_cuvs_COMMIT facd61db619c812aed2a3b3961f4bc50e38d8e58)
 set(
   VELOX_cuvs_BUILD_SHA256_CHECKSUM
-  a2c20eef56f900c1cf7bee17515a34ec30b74fd414ef1e1d9a7194e516de7f94
+  e2c9f1dcd2724807205d43452a174300f51f3a3d1b109542e507d1ecca3f6570
 )
 set(VELOX_cuvs_SOURCE_URL "https://github.com/rapidsai/cuvs/archive/${VELOX_cuvs_COMMIT}.tar.gz")
 velox_resolve_dependency_url(cuvs)
 
 # cuVS clones RAFT at the v${VERSION} tag, which does not exist until the
 # release is tagged.
-# raft commit 4bb2de0 from 2026-12-14 (main branch)
-set(VELOX_raft_COMMIT 4bb2de0735741a67ecc183c22facb3497c803507)
+# raft commit 2d86756 from 2026-10-15 (main branch)
+set(VELOX_raft_COMMIT 2d867567c7f0c8dd6981be400487d600bbfc3dbf)
 set(
   VELOX_raft_BUILD_SHA256_CHECKSUM
-  9eaf6f9979e3a5bf8a30cc23f450f68fc0e1b2ba682c1ae63dd79975fcb475b0
+  5994032f35cd486b0dca261931ad821ddc7f88f06a17e22abb83b596a3116b90
 )
 set(VELOX_raft_SOURCE_URL "https://github.com/NVIDIA/raft/archive/${VELOX_raft_COMMIT}.tar.gz")
 velox_resolve_dependency_url(raft)
@@ -66,6 +66,9 @@ block(SCOPE_FOR VARIABLES)
     SOURCE_SUBDIR
     no-cmake
     UPDATE_DISCONNECTED 1
+    # Backports NVIDIA/raft@547fcd7 so RAFT builds against the CCCL in cuDF
+    # 27.02. Remove when RAFT moves to 27.02.
+    PATCH_COMMAND git init && git apply ${CMAKE_CURRENT_LIST_DIR}/cuvs/raft-cudf-27.02.patch
   )
   FetchContent_MakeAvailable(velox_raft)
   set(CPM_raft_SOURCE ${velox_raft_SOURCE_DIR})
@@ -85,6 +88,9 @@ block(SCOPE_FOR VARIABLES)
     cpp
     UPDATE_DISCONNECTED 1
     SYSTEM
+    # Backports NVIDIA/cuvs@b79ba33 and NVIDIA/cuvs@3f280f5 so cuVS 26.12 builds
+    # against the cuco and CCCL in cuDF 27.02. Remove when cuVS moves to 27.02.
+    PATCH_COMMAND git init && git apply ${CMAKE_CURRENT_LIST_DIR}/cuvs/cuvs-cudf-27.02.patch
   )
   FetchContent_MakeAvailable(cuvs)
   unset(BUILD_TESTING CACHE)
