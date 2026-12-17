@@ -22,7 +22,7 @@ Usage: $0 --branch <branch>
        $0 --commit <sha>
 
 Options:
-  --branch <branch>    Update cudf, its dependencies and cuVS/RAFT to latest from branch
+  --branch <branch>    Update cudf, cuvs, raft and their dependencies to latest from branch
   --pr <pr-number>     Update only cudf from a specific PR
   --commit <sha>       Update all dependencies using cudf commit and compatible versions
 
