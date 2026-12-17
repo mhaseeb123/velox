@@ -84,14 +84,6 @@ std::shared_ptr<Communicator> Communicator::getInstance() {
   return instancePtr_;
 }
 
-/* static */ void Communicator::cStyleListenerCallback(
-    ucp_conn_request_h conn_request,
-    void* arg) {
-  // cast the argument back to our instance variable:
-  Communicator* instance = static_cast<Communicator*>(arg);
-  instance->listenerCallback(conn_request);
-}
-
 Communicator::~Communicator() {
   listener_.reset();
   // Note: worker_->flush() was removed - it only applies to RMA (Remote Memory
@@ -134,10 +126,17 @@ void Communicator::run() {
     worker_->initBlockingProgressMode();
   }
 
-  listener_ =
-      worker_
-          ->listenerBuilder(port_, Communicator::cStyleListenerCallback, this)
-          .build();
+  // The destructor resets listener_ first, so the listener never outlives this.
+  listener_ = worker_
+                  ->listenerBuilder(
+                      port_,
+                      [this](
+                          std::shared_ptr<ucxx::Listener> /*listener*/,
+                          ucp_conn_request_h connRequest,
+                          std::shared_ptr<void> /*data*/) {
+                        listenerCallback(connRequest);
+                      })
+                  .build();
 
   // Setup the active message callback that handles the
   // initial handshake and creates the senders.

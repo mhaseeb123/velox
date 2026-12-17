@@ -453,8 +453,8 @@ void UcxPartitionedOutput::replicateNullsAndAnyThenPartition(
   if (!anyKeyHasNulls) {
     // num_rows() is safe to slice on here: the check above established that it
     // equals numRows, because this path always has partition key columns.
-    const auto slices =
-        cudf::slice(tableView, {0, 1, 1, tableView.num_rows()}, stream);
+    const auto slices = cudf::slice(
+        tableView, {0, 1, 1, tableView.num_rows()}, stream, tempMrs());
     packAndEnqueueToAllDestinations(slices[0], stream);
     replicatedAnyRow_ = true;
     if (slices[1].num_rows() > 0) {
