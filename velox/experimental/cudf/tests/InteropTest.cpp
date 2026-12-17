@@ -24,7 +24,7 @@
 #include <cudf/strings/strings_column_view.hpp>
 #include <cudf/types.hpp>
 
-#include <rmm/device_buffer.hpp>
+#include <cuda/buffer>
 
 using namespace facebook::velox;
 using namespace facebook::velox::test;
@@ -159,14 +159,13 @@ TEST_F(InteropTest, varbinaryLargeOffsets) {
   auto offsetsColumn = std::make_unique<cudf::column>(
       cudf::data_type{cudf::type_id::INT64},
       static_cast<cudf::size_type>(offsets.size()),
-      rmm::device_buffer(
-          offsets.data(), offsets.size() * sizeof(int64_t), stream, mr),
+      cuda::device_buffer<int64_t>(stream, mr, offsets),
       cuda::device_buffer<cudf::bitmask_type>(stream, mr, 0, cuda::no_init),
       0);
   auto stringsColumn = cudf::make_strings_column(
       static_cast<cudf::size_type>(values.size()),
       std::move(offsetsColumn),
-      rmm::device_buffer(chars.data(), chars.size(), stream, mr),
+      cuda::device_buffer<char>(stream, mr, chars),
       0,
       cuda::device_buffer<cudf::bitmask_type>(stream, mr, 0, cuda::no_init));
   ASSERT_EQ(

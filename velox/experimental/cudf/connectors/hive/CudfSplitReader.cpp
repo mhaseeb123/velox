@@ -1047,7 +1047,7 @@ CudfSplitReader::RowGroupPasses CudfSplitReader::selectRowGroupPasses(
     if (!hostDecided && numCandidateRowGroups > 0) {
       statsTestedStrides_ = numCandidateRowGroups;
       rowGroupIndices = splitReader_->filter_row_groups_with_stats(
-          rowGroupIndices, readerOptions_, stream_);
+          rowGroupIndices, readerOptions_, stream_, tempMrs());
       if (hostPruning_.has_value()) {
         dropHostPruned(rowGroupIndices);
       }

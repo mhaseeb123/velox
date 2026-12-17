@@ -262,7 +262,7 @@ CudfHiveDataSink::createCudfWriter(
   }
 
   return std::make_unique<cudf::io::chunked_parquet_writer>(
-      cudfWriterOptions, stream);
+      cudfWriterOptions, stream, tempMrs());
 }
 
 cudf::io::table_input_metadata CudfHiveDataSink::createCudfTableInputMetadata(

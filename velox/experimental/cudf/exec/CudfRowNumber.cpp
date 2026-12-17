@@ -154,7 +154,7 @@ std::unique_ptr<cudf::column> CudfRowNumber::computePartitionedRowNumbers(
       }
     }
   };
-  std::unique_ptr<rmm::device_uvector<cudf::size_type>> groupStateIndices;
+  std::unique_ptr<cuda::device_buffer<cudf::size_type>> groupStateIndices;
   std::unique_ptr<cudf::column> sortedRowNumbers;
   std::vector<std::unique_ptr<cudf::column>> groupColumns;
   {
@@ -260,7 +260,7 @@ std::unique_ptr<cudf::column> CudfRowNumber::computePartitionedRowNumbers(
 
 void CudfRowNumber::updatePartitionState(
     std::unique_ptr<cudf::table> groups,
-    std::unique_ptr<rmm::device_uvector<cudf::size_type>> groupStateIndices,
+    std::unique_ptr<cuda::device_buffer<cudf::size_type>> groupStateIndices,
     const std::vector<cuda::stream_ref>& stateStreams,
     cuda::stream_ref stream) {
   const auto tempResources = tempMrs();
@@ -335,11 +335,7 @@ void CudfRowNumber::updatePartitionState(
   countsStream_ = stream;
   if (newKeys) {
     auto newJoin = std::make_unique<cudf::distinct_hash_join>(
-        newKeys->view(),
-        cudf::null_equality::EQUAL,
-        0.5,
-        stream,
-        get_temp_mr());
+        newKeys->view(), cudf::null_equality::EQUAL, 0.5, stream, tempMrs());
     stateJoin_ = std::move(newJoin);
     stateKeys_ = std::move(newKeys);
     keysStream_ = stream;
@@ -383,7 +379,7 @@ RowVectorPtr CudfRowNumber::doGetOutput() {
     }
     std::vector<std::unique_ptr<cudf::column>> columns;
     if (numOutput < numRows) {
-      auto slice = cudf::slice(tableView, {0, numOutput}, stream)[0];
+      auto slice = cudf::slice(tableView, {0, numOutput}, stream, tempMrs())[0];
       columns = cudf::table(slice, stream, outputResources).release();
       cudfInput.reset();
     } else {

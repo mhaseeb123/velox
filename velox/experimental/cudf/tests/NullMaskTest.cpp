@@ -27,9 +27,9 @@
 #include <cudf/utilities/error.hpp>
 #include <cudf/utilities/memory_resource.hpp>
 
-#include <rmm/device_buffer.hpp>
 #include <rmm/mr/per_device_resource.hpp>
 
+#include <cuda/buffer>
 #include <cuda_runtime_api.h>
 
 #include <gtest/gtest.h>
@@ -90,7 +90,7 @@ std::unique_ptr<cudf::column> makeNullableIntColumn(
   return std::make_unique<cudf::column>(
       cudf::data_type{cudf::type_id::INT32},
       size,
-      rmm::device_buffer(size * sizeof(int32_t), stream, mr),
+      cuda::device_buffer<int32_t>(stream, mr, size, cuda::no_init),
       makeNullMask(valid, stream, mr),
       countNulls(valid));
 }

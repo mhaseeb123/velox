@@ -44,6 +44,7 @@
 
 #include <rmm/mr/per_device_resource.hpp>
 
+#include <cuda/buffer>
 #include <cuda_runtime_api.h>
 
 #include <cstdlib>
@@ -2004,7 +2005,7 @@ TEST_F(CudfDecimalTest, decimalDeserializeSumStateAllNull) {
 
   std::vector<bool> valid(numRows, false);
   auto [nullMask, nullCount] = makeNullMask(valid, stream);
-  rmm::device_buffer charsBuf(0, stream);
+  cuda::device_buffer<char> charsBuf(stream, mr, 0, cuda::no_init);
   auto stateCol = cudf::make_strings_column(
       numRows,
       std::move(offsetsCol),
@@ -2039,7 +2040,7 @@ TEST_F(CudfDecimalTest, decimalDeserializeSumStateRejectsInvalidRowWidth) {
   // aggregate payload-size check.
   auto offsetsCol = makeFixedWidthColumn<int32_t>(
       cudf::data_type{cudf::type_id::INT32}, {0, 16, 64}, nullptr, stream);
-  rmm::device_buffer charsBuf(64, stream);
+  cuda::device_buffer<char> charsBuf(stream, mr, 64, cuda::no_init);
   auto stateCol = cudf::make_strings_column(
       2,
       std::move(offsetsCol),
@@ -2071,9 +2072,9 @@ TEST_F(CudfDecimalTest, decimalDeserializeSumStateRejectsMisalignedRow) {
   // 32 non-null bytes in a 64-byte payload across three rows.
   auto offsetsCol = makeFixedWidthColumn<int32_t>(
       cudf::data_type{cudf::type_id::INT32}, {0, 4, 36, 64}, nullptr, stream);
-  rmm::device_buffer charsBuf(64, stream);
+  cuda::device_buffer<char> charsBuf(stream, mr, 64, cuda::no_init);
   auto status = cudaMemcpyAsync(
-      static_cast<uint8_t*>(charsBuf.data()) + 4,
+      charsBuf.data() + 4,
       alignedStrings.chars_begin(stream),
       32, // kDecimalSumStateSize
       cudaMemcpyDeviceToDevice,
