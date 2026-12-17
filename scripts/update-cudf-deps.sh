@@ -22,7 +22,7 @@ Usage: $0 --branch <branch>
        $0 --commit <sha>
 
 Options:
-  --branch <branch>    Update all cudf dependencies to latest from branch
+  --branch <branch>    Update cudf, its dependencies and cuVS/RAFT to latest from branch
   --pr <pr-number>     Update only cudf from a specific PR
   --commit <sha>       Update all dependencies using cudf commit and compatible versions
 
@@ -48,6 +48,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CMAKE_DIR="$SCRIPT_DIR/../CMake/resolve_dependency_modules"
 CMAKE_FILE="$CMAKE_DIR/cudf.cmake"
 RAPIDS_CMAKE_FILE="$CMAKE_DIR/rapids-cmake-source.cmake"
+CUVS_CMAKE_FILE="$CMAKE_DIR/cuvs.cmake"
+UCX_SETUP_SCRIPT="$SCRIPT_DIR/setup-centos-adapters.sh"
+
+# Dependencies pinned alongside cudf, in update order. cuVS and RAFT are only
+# used by the FAISS GPU build but must compile against cuDF's CCCL and cuco.
+DEPS=(rapids_cmake rmm kvikio ucxx cuvs raft)
 
 # Use gh CLI if available or fall back to curl supporting GitHub token for higher rate limits.
 GH_TOKEN="${GH_TOKEN:-}"
@@ -88,10 +94,19 @@ fetch_github_api() {
   return 1
 }
 
+# Prints the GitHub organization that hosts a RAPIDS repository.
+get_org() {
+  if [[ $1 == "raft" ]]; then
+    echo "NVIDIA"
+  else
+    echo "rapidsai"
+  fi
+}
+
 get_commit_info() {
   local repo=$1 branch=$2
   local response
-  response=$(fetch_github_api "repos/rapidsai/${repo}/commits/${branch}") || return 1
+  response=$(fetch_github_api "repos/$(get_org "$repo")/${repo}/commits/${branch}") || return 1
   echo "$response" | jq -r '[.sha, .commit.committer.date[:10]] | join(" ")' 2>/dev/null || {
     echo "Error: Failed to parse JSON response from $repo" >&2
     return 1
@@ -101,7 +116,7 @@ get_commit_info() {
 get_commit_before_date() {
   local repo=$1 until_date=$2
   local response
-  response=$(fetch_github_api "repos/rapidsai/${repo}/commits?sha=main&until=${until_date}&per_page=1") || return 1
+  response=$(fetch_github_api "repos/$(get_org "$repo")/${repo}/commits?sha=main&until=${until_date}&per_page=1") || return 1
   echo "$response" | jq -r '.[0] | [.sha, .commit.committer.date[:10]] | join(" ")' 2>/dev/null || {
     echo "Error: Failed to parse response for $repo before $until_date" >&2
     return 1
@@ -109,7 +124,7 @@ get_commit_before_date() {
 }
 
 get_sha256() {
-  curl -sL --max-time 30 "https://github.com/rapidsai/$1/archive/$2.tar.gz" | sha256sum | cut -d' ' -f1 || {
+  curl -fsSL --max-time 30 "https://github.com/$(get_org "$1")/$1/archive/$2.tar.gz" | sha256sum | cut -d' ' -f1 || {
     echo "Error: Failed to compute SHA256 for $1:$2" >&2
     return 1
   }
@@ -159,11 +174,26 @@ get_ucxx_branch() {
   fi
 }
 
+# Warns when UCXX requires a newer UCX than the one installed in the CI image.
+check_ucx_version() {
+  local ucxx_ref=$1
+  local installed required response
+  installed=$(grep -oP 'VELOX_UCX_VERSION=\$\{UCX_VERSION:-"\K[0-9.]+' "$UCX_SETUP_SCRIPT") || return 0
+  response=$(fetch_github_api "repos/rapidsai/ucxx/contents/dependencies.yaml?ref=${ucxx_ref}") || return 0
+  required=$(echo "$response" | jq -r '.content' | base64 -d | grep -oP 'ucx>=\K[0-9.]+' | sort -V | tail -1) || return 0
+  if [[ -n $required ]] && [[ $(printf '%s\n' "$required" "$installed" | sort -V | head -1) != "$required" ]]; then
+    echo "Warning: ucxx ${ucxx_ref:0:7} requires UCX >= ${required}, but $UCX_SETUP_SCRIPT installs ${installed}." >&2
+    echo
+  fi
+}
+
 update_dependency() {
   local var=$1 commit=$2 date=$3 checksum=$4 version=$5 source_ref=${6:-}
   local target_file="$CMAKE_FILE"
   if [[ $var == "rapids_cmake" ]]; then
     target_file="$RAPIDS_CMAKE_FILE"
+  elif [[ $var == "cuvs" || $var == "raft" ]]; then
+    target_file="$CUVS_CMAKE_FILE"
   fi
   if [[ -n $source_ref ]]; then
     sed -Ei "s|# ${var} commit [a-f0-9]+ from [0-9-]+( \\([^)]* branch\\))?|# ${var} commit ${commit:0:7} from ${date} (${source_ref} branch)|" "$target_file"
@@ -224,7 +254,7 @@ elif [[ $MODE == "--commit" ]]; then
   echo "Finding compatible dependency versions (main branch commits before $TIMESTAMP)..."
   echo
 
-  for dep in rapids_cmake rmm kvikio ucxx; do
+  for dep in "${DEPS[@]}"; do
     repo=${dep//_/-}
     echo "Fetching $repo..."
     read -r commit date < <(get_commit_before_date "$repo" "$TIMESTAMP") || exit 1
@@ -249,13 +279,15 @@ elif [[ $MODE == "--commit" ]]; then
   echo "  SHA256: ${CHECKSUMS[cudf]}"
   echo
 
-  echo "Updating $CMAKE_FILE and $RAPIDS_CMAKE_FILE..."
-  for dep in rapids_cmake rmm kvikio ucxx cudf; do
+  check_ucx_version "${COMMITS[ucxx]}"
+
+  echo "Updating $CMAKE_FILE, $RAPIDS_CMAKE_FILE and $CUVS_CMAKE_FILE..."
+  for dep in "${DEPS[@]}" cudf; do
     update_dependency "$dep" "${COMMITS[$dep]}" "${DATES[$dep]}" "${CHECKSUMS[$dep]}" "${VERSIONS[$dep]}" "${SOURCE_REFS[$dep]}"
   done
 
   echo "Done! Updated dependencies:"
-  for dep in rapids_cmake rmm kvikio ucxx cudf; do
+  for dep in "${DEPS[@]}" cudf; do
     echo "  $dep: ${COMMITS[$dep]:0:7} (${DATES[$dep]})"
   done
 
@@ -267,7 +299,7 @@ elif [[ $MODE == "--branch" ]]; then
 
   declare -A COMMITS DATES CHECKSUMS VERSIONS SOURCE_REFS
 
-  for dep in rapids_cmake rmm kvikio ucxx cudf; do
+  for dep in "${DEPS[@]}" cudf; do
     repo=${dep//_/-}
     echo "Fetching $repo..."
 
@@ -293,13 +325,15 @@ elif [[ $MODE == "--branch" ]]; then
     echo
   done
 
-  echo "Updating $CMAKE_FILE and $RAPIDS_CMAKE_FILE..."
-  for dep in rapids_cmake rmm kvikio ucxx cudf; do
+  check_ucx_version "${COMMITS[ucxx]}"
+
+  echo "Updating $CMAKE_FILE, $RAPIDS_CMAKE_FILE and $CUVS_CMAKE_FILE..."
+  for dep in "${DEPS[@]}" cudf; do
     update_dependency "$dep" "${COMMITS[$dep]}" "${DATES[$dep]}" "${CHECKSUMS[$dep]}" "${VERSIONS[$dep]}" "${SOURCE_REFS[$dep]}"
   done
 
   echo "Done! Updated dependencies:"
-  for dep in rapids_cmake rmm kvikio ucxx cudf; do
+  for dep in "${DEPS[@]}" cudf; do
     echo "  $dep: ${COMMITS[$dep]:0:7} (${DATES[$dep]})"
   done
 else
