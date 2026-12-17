@@ -107,7 +107,7 @@ class CudfHiveDataSource : public DataSource, public NvtxHelper {
   }
 
   const common::SubfieldFilters* getFilters() const override {
-    return &subfieldFilters_;
+    return subfieldFilters_.get();
   }
 
   uint64_t getCompletedBytes() override {
@@ -173,16 +173,17 @@ class CudfHiveDataSource : public DataSource, public NvtxHelper {
   // The row type for the data source output, not including filter-only columns.
   const RowTypePtr outputType_;
 
-  // Cached combined AST filter expression compiled from 'subfieldFilters_',
-  // owned by 'subfieldTree_'.
-  const cudf::ast::expression* subfieldFilterAst_{nullptr};
-  // Whether any subfield filter targets a decimal column. If so, addSplit()
-  // rebuilds the pushdown AST against each split's Parquet decimal types.
-  bool hasDecimalSubfieldFilter_{false};
-  // Whether any subfield filter compares a timestamp column to a value. If so,
-  // addSplit() rebuilds the subfield AST for each split, since each file's
-  // timestamps can be read at a different unit.
-  bool hasTimestampSubfieldFilter_{false};
+  // The table handle's subfield filters, merged with the ones extracted from
+  // its remaining filter, except the ones on partition keys the data source
+  // resolves, which are kept in 'partitionKeyFilters_'. Shared with the split
+  // readers.
+  std::shared_ptr<const common::SubfieldFilters> subfieldFilters_;
+
+  // Cached combined AST filter expression compiled from 'subfieldFilters_'.
+  std::shared_ptr<const FilterAst> scanFilterAst_;
+
+  // Construct and cache a RowTypePtr for the table column names and types.
+  RowTypePtr getTableRowType();
 
  private:
   // A partition key the data source resolves from the split.
@@ -192,9 +193,6 @@ class CudfHiveDataSource : public DataSource, public NvtxHelper {
     // ISO date.
     bool dateValueDaysSinceEpoch;
   };
-
-  // Construct and cache a RowTypePtr for the table column names and types.
-  const RowTypePtr getTableRowType();
 
   // Returns the type of a column read from the file or materialized by the
   // data source, by table column name.
@@ -258,17 +256,6 @@ class CudfHiveDataSource : public DataSource, public NvtxHelper {
 
   // Expression evaluator for remaining filter.
   core::ExpressionEvaluator* const expressionEvaluator_;
-
-  // Logical and split-specific physical AST storage for subfield filters.
-  std::vector<std::unique_ptr<cudf::scalar>> subfieldScalars_;
-  cudf::ast::tree subfieldTree_;
-  std::vector<std::unique_ptr<cudf::scalar>> pushdownFilterScalars_;
-  cudf::ast::tree pushdownFilterTree_;
-
-  // The table handle's subfield filters, merged with the ones extracted from
-  // its remaining filter, except the ones on partition keys the data source
-  // resolves, which are kept in 'partitionKeyFilters_'.
-  common::SubfieldFilters subfieldFilters_;
 
   const PartitionKeySource partitionKeySource_;
 

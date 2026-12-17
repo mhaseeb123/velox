@@ -26,6 +26,7 @@
 #include <cudf/types.hpp>
 
 #include <algorithm>
+#include <concepts>
 #include <limits>
 
 namespace facebook::velox::cudf_velox {
@@ -963,42 +964,47 @@ cudf::ast::expression const& createAstFromSubfieldFilterImpl(
   }
 }
 
+// Returns whether 'matches' holds for some filter and the table type of the
+// top-level column it filters.
+bool hasSubfieldFilter(
+    const common::SubfieldFilters& subfieldFilters,
+    const RowType& rowType,
+    std::predicate<const common::Filter&, const Type&> auto matches) {
+  return std::ranges::any_of(subfieldFilters, [&](const auto& entry) {
+    const auto& [subfield, filter] = entry;
+    if (!filter || subfield.path().empty() ||
+        subfield.path()[0]->kind() != common::SubfieldKind::kNestedField) {
+      return false;
+    }
+    const auto index = rowType.getChildIdxIfExists(subfield.baseName());
+    return index.has_value() && matches(*filter, *rowType.childAt(*index));
+  });
+}
+
 } // namespace
 
 bool hasDecimalSubfieldFilter(
     const common::SubfieldFilters& subfieldFilters,
     const RowTypePtr& inputRowSchema) {
-  for (const auto& [subfield, _] : subfieldFilters) {
-    if (subfield.path().empty() ||
-        subfield.path()[0]->kind() != common::SubfieldKind::kNestedField) {
-      continue;
-    }
-    const auto* field = static_cast<const common::Subfield::NestedField*>(
-        subfield.path()[0].get());
-    if (inputRowSchema->containsChild(field->name()) &&
-        inputRowSchema->findChild(field->name())->isDecimal()) {
-      return true;
-    }
-  }
-  return false;
+  return hasSubfieldFilter(
+      subfieldFilters,
+      *inputRowSchema,
+      [](const common::Filter& /*filter*/, const Type& type) {
+        return type.isDecimal();
+      });
 }
 
 bool hasTimestampSubfieldFilter(
     const common::SubfieldFilters& subfieldFilters,
     const RowTypePtr& inputRowSchema) {
-  for (const auto& [subfield, filter] : subfieldFilters) {
-    if (!filter || subfield.path().empty() ||
-        subfield.path()[0]->kind() != common::SubfieldKind::kNestedField) {
-      continue;
-    }
-    if ((filter->kind() == common::FilterKind::kTimestampRange ||
-         filter->kind() == common::FilterKind::kMultiRange) &&
-        inputRowSchema->containsChild(subfield.baseName()) &&
-        inputRowSchema->findChild(subfield.baseName())->isTimestamp()) {
-      return true;
-    }
-  }
-  return false;
+  return hasSubfieldFilter(
+      subfieldFilters,
+      *inputRowSchema,
+      [](const common::Filter& filter, const Type& type) {
+        return (filter.kind() == common::FilterKind::kTimestampRange ||
+                filter.kind() == common::FilterKind::kMultiRange) &&
+            type.isTimestamp();
+      });
 }
 
 bool canCreateAstFromSubfieldFilter(
@@ -1066,17 +1072,16 @@ cudf::ast::expression const& createAstFromSubfieldFilter(
   return expression;
 }
 
-// Create a combined AST from a set of subfield filters by chaining them with
-// logical ANDs. The returned expression is owned by the provided 'tree'.
-cudf::ast::expression const& createAstFromSubfieldFilters(
+std::shared_ptr<const FilterAst> createAstFromSubfieldFilters(
     const common::SubfieldFilters& subfieldFilters,
-    cudf::ast::tree& tree,
-    std::vector<std::unique_ptr<cudf::scalar>>& scalars,
     const RowTypePtr& inputRowSchema,
     const SubfieldFilterPhysicalTypes& physicalTypes) {
   using Op = cudf::ast::ast_operator;
   using Operation = cudf::ast::operation;
 
+  auto ast = std::make_shared<FilterAst>();
+  auto& tree = ast->tree;
+  auto& scalars = ast->scalars;
   std::vector<const cudf::ast::expression*> exprRefs;
 
   // Build individual filter expressions.
@@ -1091,10 +1096,6 @@ cudf::ast::expression const& createAstFromSubfieldFilters(
 
   VELOX_CHECK_GT(exprRefs.size(), 0, "No subfield filters provided");
 
-  if (exprRefs.size() == 1) {
-    return *exprRefs[0];
-  }
-
   // Combine expressions with NULL_LOGICAL_AND.
   const cudf::ast::expression* result = exprRefs[0];
   for (size_t i = 1; i < exprRefs.size(); ++i) {
@@ -1103,6 +1104,10 @@ cudf::ast::expression const& createAstFromSubfieldFilters(
     result = &andExpr;
   }
 
-  return *result;
+  // Callers read the root as 'tree.back()'.
+  VELOX_CHECK(
+      result == &tree.back(),
+      "Root of the subfield filter AST must be the last node of the tree");
+  return ast;
 }
 } // namespace facebook::velox::cudf_velox

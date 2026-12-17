@@ -66,8 +66,9 @@ class CudfIcebergSplitReader : public CudfSplitReader {
       const std::shared_ptr<const velox_hive::HiveConfig>& hiveConfig,
       const std::shared_ptr<io::IoStatistics>& ioStatistics,
       const std::shared_ptr<IoStats>& ioStats,
-      const cudf::ast::expression* subfieldFilterAst,
-      const common::SubfieldFilters* subfieldFilters);
+      std::shared_ptr<const FilterAst> scanFilterAst,
+      std::shared_ptr<const common::SubfieldFilters> subfieldFilters,
+      RowTypePtr tableRowType);
 
  protected:
   // Sets up delete file readers and column projection after base state reset.
@@ -76,11 +77,11 @@ class CudfIcebergSplitReader : public CudfSplitReader {
   // Override to report a split the filter rejects as skipped.
   bool isSplitSkipped() const override;
 
-  // Skip Parquet pushdown when the subfield filter must run after reading.
+  // Skip pushdown when the subfield filter must run after reading.
   cudf::ast::expression const* pushdownFilter() const override;
 
   // Override to determine the memory resource to construct cuDF reader.
-  rmm::device_async_resource_ref determineCudfMemoryResource() const override;
+  cudf::memory_resources determineCudfMemoryResource() const override;
 
   // Override to apply Iceberg deletes after reading a cudf table chunk.
   std::optional<TableChunk> readNextChunk() override;
@@ -167,11 +168,11 @@ class CudfIcebergSplitReader : public CudfSplitReader {
   //    b. `partitionKeys`, keyed by name, for `kPartitionKey` columns only.
   //
   // 3. Columns missing from the file (schema evolution):
-  //    Other columns absent from `fileColumnNames_`. Recorded for post-read
+  //    Other columns absent from `fileColumnNames()`. Recorded for post-read
   //    injection as a typed NULL.
   //
   // 4. Columns present in the file:
-  //    Left in `readColumnNames_` for the parquet reader.
+  //    Left in `readColumnNames_` for the row reader.
   //
   // A regular column sharing a transformed partition field's name falls into
   // (3-4), unless its source field ID has an identity value (2a). Only (2)
@@ -189,12 +190,12 @@ class CudfIcebergSplitReader : public CudfSplitReader {
   // `outputIndex` among the file columns. Uses `rowCountOverride` when every
   // projected column is injected (no file columns to size the constants).
   // @param table Input table
-  // @param mr Memory resource to allocate injected columns
+  // @param mr Memory resources to allocate injected columns
   // @param rowCountOverride Surviving row count when the input has no physical
   // columns (injected-only). `nullopt` means use `table->num_rows()`.
   std::unique_ptr<cudf::table> buildOutputTable(
       std::unique_ptr<cudf::table>&& table,
-      rmm::device_async_resource_ref mr,
+      cudf::memory_resources mr,
       std::optional<cudf::size_type> rowCountOverride) const;
 
   // Describes a column that must be injected after reading because it is
@@ -242,11 +243,6 @@ class CudfIcebergSplitReader : public CudfSplitReader {
 
   std::shared_ptr<const velox_hive::HiveConfig> hiveConfig_;
 
-  // Subfield filters the pushed AST was built from, used to fold the filter on
-  // an injected column against the constant that column holds. Owned by the
-  // data source, which outlives the split reader.
-  const common::SubfieldFilters* subfieldFilters_;
-
   // Delete files that apply to the split, owned by `icebergSplit_`.
   std::vector<const velox_iceberg::IcebergDeleteFile*> positionalDeleteFiles_;
   std::vector<EqualityDeleteFile> equalityDeleteFiles_;
@@ -277,7 +273,7 @@ class CudfIcebergSplitReader : public CudfSplitReader {
   // Whether the filter rejects this split entirely.
   bool skipSplit_{false};
 
-  // Filter over file-backed columns pushed to the Parquet reader. Empty when
+  // Filter over file-backed columns pushed to the row reader. Empty when
   // the original filter was not transformed or has a `nullptr` root when
   // nothing can be pushed.
   std::optional<TransformedFilter> transformedPushdownFilter_;

@@ -28,20 +28,25 @@
 #include <unordered_map>
 #include <vector>
 
-namespace cudf {
-namespace ast {
-class tree;
-}
-} // namespace cudf
-
 namespace facebook::velox::cudf_velox {
 
+/// Storage of a decimal field in a file, which a filter on it compares at.
 struct SubfieldFilterDecimalType {
+  /// cuDF decimal type the file stores the field as.
   cudf::type_id type;
+  /// Scale of the stored values.
   int32_t scale;
 };
 
-// Physical cuDF storage type and scale for each top-level decimal input field.
+/// Subfield filter AST, with the storage its nodes and literals live in.
+struct FilterAst {
+  /// Nodes of the AST. The last node is the root.
+  cudf::ast::tree tree;
+  /// Literal values the nodes reference.
+  std::vector<std::unique_ptr<cudf::scalar>> scalars;
+};
+
+/// Physical cuDF storage type and scale for each top-level decimal input field.
 using SubfieldFilterDecimalTypes =
     std::unordered_map<std::string, SubfieldFilterDecimalType>;
 
@@ -62,6 +67,8 @@ struct SubfieldFilterPhysicalTypes {
   std::optional<cudf::type_id> timestampType{std::nullopt};
 };
 
+/// Returns whether a subfield filter is on a top-level DECIMAL field, whose
+/// AST then depends on the type and scale the file stores it at.
 bool hasDecimalSubfieldFilter(
     const common::SubfieldFilters& subfieldFilters,
     const RowTypePtr& inputRowSchema);
@@ -90,13 +97,10 @@ cudf::ast::expression const& createAstFromSubfieldFilter(
     const RowTypePtr& inputRowSchema,
     const SubfieldFilterPhysicalTypes& physicalTypes = {});
 
-/// Builds a single AST expression representing logical AND of all filters in
-/// 'subfieldFilters', over fields with 'physicalTypes'. The resulting
-/// expression reference is owned by the passed 'tree'.
-cudf::ast::expression const& createAstFromSubfieldFilters(
+/// Builds the AST of the logical AND of all filters in 'subfieldFilters', over
+/// fields with 'physicalTypes'.
+std::shared_ptr<const FilterAst> createAstFromSubfieldFilters(
     const common::SubfieldFilters& subfieldFilters,
-    cudf::ast::tree& tree,
-    std::vector<std::unique_ptr<cudf::scalar>>& scalars,
     const RowTypePtr& inputRowSchema,
     const SubfieldFilterPhysicalTypes& physicalTypes = {});
 

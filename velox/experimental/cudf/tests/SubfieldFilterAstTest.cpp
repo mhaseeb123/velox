@@ -1133,13 +1133,12 @@ TEST_F(SubfieldFilterAstTest, multipleSubfieldFilters) {
       std::make_shared<common::BoolValue>(true, /*nullAllowed*/ false));
 
   // Build AST for combined filters.
-  cudf::ast::tree tree;
-  std::vector<std::unique_ptr<cudf::scalar>> scalars;
-  auto const& combinedExpr =
-      createAstFromSubfieldFilters(filters, tree, scalars, rowType);
-  ASSERT_GT(tree.size(), 0UL) << "No expressions created for combined filters";
+  const auto ast = createAstFromSubfieldFilters(filters, rowType);
+  auto const& combinedExpr = ast->tree.back();
+  ASSERT_GT(ast->tree.size(), 0UL)
+      << "No expressions created for combined filters";
   // Expect number of scalars to equal the sum of scalars used by each filter.
-  EXPECT_GE(scalars.size(), 1UL);
+  EXPECT_GE(ast->scalars.size(), 1UL);
 
   // Create input vector and evaluate using cuDF.
   auto vec = makeTestVector(rowType, 200);

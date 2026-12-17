@@ -94,10 +94,9 @@ StatsFilterMetrics readParquetWithStatsFilter(
     const common::SubfieldFilters& filters,
     bool useJitFilter,
     std::optional<cudf::type_id> timestampType = std::nullopt) {
-  cudf::ast::tree tree;
-  std::vector<std::unique_ptr<cudf::scalar>> scalars;
-  auto const& expr = createAstFromSubfieldFilters(
-      filters, tree, scalars, rowType, {.timestampType = timestampType});
+  const auto ast = createAstFromSubfieldFilters(
+      filters, rowType, {.timestampType = timestampType});
+  auto const& expr = ast->tree.back();
 
   auto options =
       cudf::io::parquet_reader_options::builder(cudf::io::source_info(filePath))

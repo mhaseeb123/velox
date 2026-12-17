@@ -109,8 +109,9 @@ CudfIcebergDataSource::createCudfSplitReader() {
       hiveConfig_,
       ioStatistics_,
       ioStats_,
-      subfieldFilterAst_,
-      CudfHiveDataSource::getFilters());
+      scanFilterAst_,
+      subfieldFilters_,
+      getTableRowType());
 }
 
 } // namespace facebook::velox::cudf_velox::connector::hive::iceberg

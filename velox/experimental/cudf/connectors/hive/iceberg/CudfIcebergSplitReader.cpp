@@ -97,8 +97,9 @@ CudfIcebergSplitReader::CudfIcebergSplitReader(
     const std::shared_ptr<const velox_hive::HiveConfig>& hiveConfig,
     const std::shared_ptr<io::IoStatistics>& ioStatistics,
     const std::shared_ptr<IoStats>& ioStats,
-    const cudf::ast::expression* subfieldFilterAst,
-    const common::SubfieldFilters* subfieldFilters)
+    std::shared_ptr<const FilterAst> scanFilterAst,
+    std::shared_ptr<const common::SubfieldFilters> subfieldFilters,
+    RowTypePtr tableRowType)
     : CudfSplitReader(
           std::move(split),
           std::move(tableHandle),
@@ -110,14 +111,13 @@ CudfIcebergSplitReader::CudfIcebergSplitReader(
           cudfHiveConfig,
           ioStatistics,
           ioStats,
-          subfieldFilterAst),
+          std::move(scanFilterAst),
+          std::move(subfieldFilters),
+          std::move(tableRowType)),
       icebergSplit_(std::move(icebergSplit)),
       partitionColumnNames_(std::move(partitionColumnNames)),
       sourceFieldIds_(std::move(sourceFieldIds)),
-      hiveConfig_(hiveConfig),
-      subfieldFilters_(subfieldFilters) {
-  VELOX_CHECK_NOT_NULL(subfieldFilters_);
-}
+      hiveConfig_(hiveConfig) {}
 
 void CudfIcebergSplitReader::resetSplit() {
   positionalDeleteFiles_.clear();
@@ -172,7 +172,7 @@ const cudf::ast::expression* CudfIcebergSplitReader::deferredFilter() const {
   }
   // Nothing was pushed, so the whole filter runs after the read.
   if (deferEverything()) {
-    return subfieldFilterAst();
+    return logicalFilter();
   }
   // The deferred filter runs over the assembled table, whose decimal columns
   // hold their Velox logical types, so it must come from the transform of the
@@ -185,11 +185,8 @@ const cudf::ast::expression* CudfIcebergSplitReader::deferredFilter() const {
 
 void CudfIcebergSplitReader::prepareSplitInternal(
     dwio::common::RuntimeStats& runtimeStats) {
-  // Read file metadata and cache schema information
-  cacheSchemaFromMetadata();
-
   // Detect info, (Hive-migrated) partition, and schema-evolution columns;
-  // remove them from `readColumnNames_` so the parquet reader skips them, and
+  // remove them from `readColumnNames_` so the row reader skips them, and
   // record them for post-read injection.
   adaptColumns();
 
@@ -209,10 +206,6 @@ void CudfIcebergSplitReader::prepareSplitInternal(
   // output projection.
   setupEqualityColumnKeys();
 
-  // Determine if there are no columns to read. Evaluated after the equality
-  // delete keys are appended, which the parquet reader has to read as well.
-  noColumnsToRead_ = readColumnNames_.empty();
-
   setupDeleteFileReaders(runtimeStats);
 
   // Evaluate after the pushed subfield filter is prepared.
@@ -224,22 +217,22 @@ void CudfIcebergSplitReader::prepareSplitInternal(
            "columns or unavailable split-specific decimal types.";
   }
 
-  if (not noColumnsToRead_) {
-    createCudfReader();
+  if (not readColumnNames_.empty()) {
+    createRowReader();
   }
 }
 
-rmm::device_async_resource_ref
-CudfIcebergSplitReader::determineCudfMemoryResource() const {
+cudf::memory_resources CudfIcebergSplitReader::determineCudfMemoryResource()
+    const {
   // Use temporary mr when there are filters beyond table read.
   const auto needsTempMr = deferredFilter() or deletionVectorFile_ or
       positionalDeleteFiles_.size() or equalityDeleteFiles_.size();
-  return needsTempMr ? get_temp_mr() : get_output_mr();
+  return needsTempMr ? tempMrs() : withTempMr(get_output_mr());
 }
 
 bool CudfIcebergSplitReader::needPrependedRowIndex() const {
   // Not needed when all projected columns are injected.
-  if (noColumnsToRead_) {
+  if (readColumnNames_.empty()) {
     return false;
   }
 
@@ -288,10 +281,10 @@ void CudfIcebergSplitReader::prepareSubfieldFilter() {
   // decimal types. The deferred filter runs over the assembled
   // table instead, so it has to come from the logical filter. Both are built
   // from the same subfield filters, so both fold the same way.
-  auto* logicalFilter = subfieldFilterAst();
-  if (logicalFilter != originalFilter) {
+  auto* logicalExpr = logicalFilter();
+  if (logicalExpr != originalFilter) {
     transformedLogicalFilter_ = transformFilterForInjectedColumns(
-        *logicalFilter, injectedColumnIndices, injectedColumnFolds);
+        *logicalExpr, injectedColumnIndices, injectedColumnFolds);
     VELOX_CHECK(
         not transformedLogicalFilter_->skipSplit,
         "Transformed logical and pushed filters disagree on rejecting the split");
@@ -383,8 +376,7 @@ std::pair<std::size_t, std::size_t> CudfIcebergSplitReader::rowRange(
   return {startRow, static_cast<std::size_t>(endRow - startRow + 1)};
 }
 
-std::optional<CudfSplitReader::TableChunk>
-CudfIcebergSplitReader::readNextChunk() {
+std::optional<TableChunk> CudfIcebergSplitReader::readNextChunk() {
   if (skipSplit_) {
     return std::nullopt;
   }
@@ -463,9 +455,10 @@ CudfIcebergSplitReader::readNextChunk() {
 
     // Apply the delete mask if there are remaining physical columns.
     if (cudfTable->num_columns() > 0) {
-      const auto deleteMr = deferredFilter() ? get_temp_mr() : get_output_mr();
+      const auto deleteMr =
+          deferredFilter() ? tempMrs() : withTempMr(get_output_mr());
       cudfTable = cudf::apply_deletion_mask(
-          cudfTable->view(), deleteMaskView_, stream_, withTempMr(deleteMr));
+          cudfTable->view(), deleteMaskView_, stream_, deleteMr);
     }
   }
 
@@ -489,7 +482,7 @@ CudfIcebergSplitReader::readNextChunk() {
 
   // Build output table by injecting missing columns at appropriate indices
   auto* deferred = deferredFilter();
-  const auto injectMr = deferred ? get_temp_mr() : get_output_mr();
+  const auto injectMr = deferred ? tempMrs() : withTempMr(get_output_mr());
   cudfTable =
       buildOutputTable(std::move(cudfTable), injectMr, rowCountOverride);
 
@@ -786,7 +779,7 @@ void CudfIcebergSplitReader::setupEqualityColumnKeys() {
       // name. Keys absent from the file, including Hive partition columns,
       // are unsupported.
       VELOX_NYI_CHECK(
-          fileColumnNames_.contains(columnName),
+          fileColumnNames().contains(columnName),
           "Equality deletes on partition columns or columns "
           "missing from the data file are not yet supported: {}",
           columnName);
@@ -818,7 +811,7 @@ void CudfIcebergSplitReader::adaptColumns() {
         iter != split_->infoColumns.end()) {
       injectedColumns_.push_back({i, fieldName, iter->second, veloxType});
       injectedNames.insert(fieldName);
-    } else if (not fileColumnNames_.contains(fieldName)) {
+    } else if (not fileColumnNames().contains(fieldName)) {
       // Hive-migrated partition columns are absent from data files and take
       // the split's partition value. The file's identity partition value is
       // keyed by source field ID and applies even if the current spec no
@@ -904,7 +897,7 @@ std::unique_ptr<cudf::scalar> CudfIcebergSplitReader::makeInjectedScalar(
 
 std::unique_ptr<cudf::table> CudfIcebergSplitReader::buildOutputTable(
     std::unique_ptr<cudf::table>&& table,
-    rmm::device_async_resource_ref mr,
+    cudf::memory_resources mr,
     std::optional<cudf::size_type> rowCountOverride) const {
   const auto numRows = rowCountOverride.value_or(table->num_rows());
   auto columns = rowCountOverride.has_value()
@@ -924,8 +917,7 @@ std::unique_ptr<cudf::table> CudfIcebergSplitReader::buildOutputTable(
         injectedColIter->outputIndex == outIdx) {
       auto scalar = makeInjectedScalar(*injectedColIter++);
       output.push_back(
-          cudf::make_column_from_scalar(
-              *scalar, numRows, stream_, withTempMr(mr)));
+          cudf::make_column_from_scalar(*scalar, numRows, stream_, mr));
     } else {
       VELOX_CHECK(
           dataColIter != columns.end(),

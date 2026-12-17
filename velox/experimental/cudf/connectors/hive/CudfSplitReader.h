@@ -18,8 +18,9 @@
 
 #include "velox/experimental/cudf/connectors/hive/CudfHiveConfig.h"
 #include "velox/experimental/cudf/connectors/hive/CudfHiveConnectorSplit.h"
-#include "velox/experimental/cudf/connectors/hive/CudfSplitReaderByteFetch.h"
+#include "velox/experimental/cudf/connectors/hive/CudfReader.h"
 #include "velox/experimental/cudf/exec/NvtxHelper.h"
+#include "velox/experimental/cudf/expression/SubfieldFiltersToAst.h"
 
 #include "velox/common/io/IoStatistics.h"
 #include "velox/common/io/Options.h"
@@ -27,27 +28,25 @@
 #include "velox/connectors/hive/FileHandle.h"
 #include "velox/connectors/hive/TableHandle.h"
 #include "velox/dwio/common/Statistics.h"
+#include "velox/type/Filter.h"
 #include "velox/type/Type.h"
 
+#include <cudf/ast/expressions.hpp>
 #include <cudf/io/datasource.hpp>
-#include <cudf/io/experimental/hybrid_scan_multifile.hpp>
-#include <cudf/io/parquet.hpp>
-#include <cudf/io/parquet_schema.hpp>
-#include <cudf/io/types.hpp>
+#include <cudf/scalar/scalar.hpp>
+#include <cudf/table/table.hpp>
+#include <cudf/utilities/memory_resource.hpp>
 
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <unordered_set>
-#include <utility>
+#include <vector>
 
 namespace facebook::velox::cudf_velox::connector::hive {
 
 using namespace facebook::velox::connector;
-
-using CudfParquetReader =
-    cudf::io::parquet::experimental::hybrid_scan_multifile;
-using CudfParquetReaderPtr = std::unique_ptr<CudfParquetReader>;
 
 /// Normalizes decimal columns, recursively, to their logical Velox types.
 /// columnTypes must describe every column after numPrependedColumns, which
@@ -57,7 +56,7 @@ std::unique_ptr<cudf::table> castDecimalColumnsToVeloxTypes(
     std::span<const TypePtr> columnTypes,
     size_t numPrependedColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cudf::memory_resources mr);
 
 /// Returns the type a TIMESTAMP constant takes to match the split reader's
 /// timestamp columns: the session's timestamp type setting, or the connector's
@@ -66,8 +65,15 @@ cudf::type_id constantTimestampType(
     const CudfHiveConfig& config,
     const config::ConfigBase* session);
 
+/// Reads a split through the reader of its file format, as
+/// connector::FileSplitReader does on the CPU. Owns the split's data source,
+/// and normalizes the decimal and timestamp types of what the reader returns.
 class CudfSplitReader : public NvtxHelper {
  public:
+  /// @param scanFilterAst AST of 'subfieldFilters' in Velox types, with
+  /// timestamps at the session's unit. Null when there are no filters.
+  /// @param subfieldFilters Subfield filters of the scan.
+  /// @param tableRowType Row type of the table the subfield filters run on.
   CudfSplitReader(
       std::shared_ptr<CudfHiveConnectorSplit> split,
       std::shared_ptr<const ::facebook::velox::connector::hive::HiveTableHandle>
@@ -80,30 +86,16 @@ class CudfSplitReader : public NvtxHelper {
       const std::shared_ptr<CudfHiveConfig>& cudfHiveConfig,
       const std::shared_ptr<io::IoStatistics>& ioStatistics,
       const std::shared_ptr<IoStats>& ioStats,
-      const cudf::ast::expression* subfieldFilterAst);
+      std::shared_ptr<const FilterAst> scanFilterAst,
+      std::shared_ptr<const common::SubfieldFilters> subfieldFilters,
+      RowTypePtr tableRowType);
 
   virtual ~CudfSplitReader();
 
-  /// Reads and returns the Parquet file metadatas, cached until prepareSplit()
-  /// hands them to the cuDF reader. Returns no metadata when the split is
-  /// empty.
-  const std::vector<cudf::io::parquet::FileMetaData>& fileMetaDatas();
-
-  /// Sets the split-specific pushdown filter. The expression must remain alive
-  /// while the split is being read.
-  void setPushdownFilter(const cudf::ast::expression* filter);
-
-  /// Replaces the logical subfield filter with 'filter', built against the
-  /// types the file's timestamps are read as, and makes the reader read them
-  /// as 'timestampType', or at their native units if it is EMPTY, and cast
-  /// them to the session unit after filtering. 'filter' must remain alive
-  /// while the split is being read.
-  void setNativeTimestampFilter(
-      const cudf::ast::expression* filter,
-      cudf::data_type timestampType);
-
-  /// Opens the cuDF reader and sets up its options. Returns early without
-  /// updating runtime statistics when the split is empty.
+  /// Opens the reader of the split's file format, rebuilds the subfield
+  /// filter against the file's decimal and timestamp types, and creates the
+  /// row reader. Returns early without updating runtime statistics when the
+  /// split is empty.
   /// @param runtimeStats Reference to the DataSource's runtime statistics
   void prepareSplit(dwio::common::RuntimeStats& runtimeStats);
 
@@ -113,12 +105,6 @@ class CudfSplitReader : public NvtxHelper {
     return emptySplit_;
   }
 
-  /// A table chunk and its row count
-  struct TableChunk {
-    std::unique_ptr<cudf::table> table;
-    vector_size_t numRows{0};
-  };
-
   /// Read the next raw cudf table chunk. Returns nullopt when done.
   virtual std::optional<TableChunk> next(uint64_t size);
 
@@ -127,8 +113,8 @@ class CudfSplitReader : public NvtxHelper {
   /// from a reader that outlives the context it was prepared with.
   void setConnectorQueryCtx(const ConnectorQueryCtx* connectorQueryCtx);
 
-  /// Start the reads of the column chunks of the current pass without waiting
-  /// for them. Does nothing when they are already in flight or complete.
+  /// Start the reads of the next batch without waiting for them. Does nothing
+  /// when they are already in flight or complete, or no row reader exists.
   void startColumnChunkFetch();
 
   /// Get the stream.
@@ -136,8 +122,8 @@ class CudfSplitReader : public NvtxHelper {
     return stream_;
   }
 
-  /// Releases the reader, data source, parquet metadata and any pending
-  /// column chunk fetches.
+  /// Releases the readers and the data source, after waiting for any pending
+  /// reads.
   virtual void resetSplit();
 
  protected:
@@ -146,19 +132,21 @@ class CudfSplitReader : public NvtxHelper {
     return *cudfHiveConfig_;
   }
 
-  // Performs split-specific setup after the Parquet footer is loaded.
+  // Performs split-specific setup after the file's metadata is loaded.
   virtual void prepareSplitInternal(dwio::common::RuntimeStats& runtimeStats);
 
   // Returns whether the split is skipped.
   virtual bool isSplitSkipped() const;
 
   // Return the split-specific filter to push down to the cuDF reader.
-  virtual cudf::ast::expression const* pushdownFilter() const;
+  virtual cudf::ast::expression const* pushdownFilter() const {
+    return pushdownFilter_ ? &pushdownFilter_->tree.back() : nullptr;
+  }
 
-  // Determine the output memory resource for the cuDF reader.
-  virtual rmm::device_async_resource_ref determineCudfMemoryResource() const;
+  // Determine the memory resources for the cuDF reader.
+  virtual cudf::memory_resources determineCudfMemoryResource() const;
 
-  // Read the next table chunk from the parquet reader. Returns nullopt when no
+  // Read the next table chunk from the row reader. Returns nullopt when no
   // more data. All read decimals, including nested,filter-only and
   // equality-delete key columns, have their logical Velox scale and storage
   // width (DECIMAL64 for short decimals, DECIMAL128 for long decimals) before
@@ -174,24 +162,25 @@ class CudfSplitReader : public NvtxHelper {
   bool ignoreMissingFiles() const;
 
   // Marks the split empty after an ignored missing data file, dropping its
-  // data source and footer metadata.
+  // data source and reader.
   void markSplitEmpty();
 
-  // Create the parquet reader and select the row group passes to read.
-  void createCudfReader();
+  // Create the row reader over `readColumnNames_` and the pushdown filter.
+  void createRowReader();
 
-  // Read file metadatas and cache `fileColumnNames_`, `baseReadOffset_` and
-  // `splitRowCount_` from the Parquet footer.
-  void cacheSchemaFromMetadata();
+  // Returns the file's top-level column names.
+  const std::unordered_set<std::string>& fileColumnNames() const;
 
-  // Returns the {start row, row count} covered by the split.
-  std::pair<std::size_t, std::size_t> computeSplitRowRange() const;
-
-  // Return the logical subfield filter AST used after reading.
-  const cudf::ast::expression* subfieldFilterAst() const;
+  // Return the whole filter over the read table, in Velox types. Null when
+  // there are no subfield filters.
+  const cudf::ast::expression* logicalFilter() const {
+    return logicalFilter_ ? &logicalFilter_->tree.back() : nullptr;
+  }
 
   // Return whether the pushdown filter was built for the current split.
-  bool hasSplitSpecificPushdownFilter() const;
+  bool hasSplitSpecificPushdownFilter() const {
+    return pushdownFilter_ != scanFilterAst_;
+  }
 
   std::shared_ptr<CudfHiveConnectorSplit> split_;
   std::shared_ptr<const ::facebook::velox::connector::hive::HiveTableHandle>
@@ -208,102 +197,61 @@ class CudfSplitReader : public NvtxHelper {
   std::shared_ptr<io::IoStatistics> ioStatistics_;
   std::shared_ptr<IoStats> ioStats_;
 
-  cuda::stream_ref stream_{cudaStream_t{cudaStreamDefault}};
+  // Subfield filters of the scan, shared with the data source.
+  const std::shared_ptr<const common::SubfieldFilters> subfieldFilters_;
 
-  // Parquet metadata(s) for the current split(s).
-  std::vector<cudf::io::parquet::FileMetaData> fileMetaDatas_;
+  cuda::stream_ref stream_{cudaStream_t{cudaStreamDefault}};
 
   // Whether to prepend a row index column to the output.
   bool prependRowIndex_{false};
 
-  // Whether Parquet column names are matched case-insensitively.
-  bool caseInsensitiveColumnNames_{false};
-
-  // Top-level column names from the file metadata.
-  std::unordered_set<std::string> fileColumnNames_;
-
-  // Whether `readColumnNames_` is just file columns in the same order.
-  bool readAllFileColumns_{false};
-
-  // Tracks the absolute row range covered by the split.
+  // Tracks the absolute row range covered by the split, from the reader.
   std::size_t baseReadOffset_{0};
   std::size_t splitRowCount_{0};
-
-  // Whether the split reads no columns, so no cuDF reader exists and the row
-  // count comes from the Parquet footer.
-  bool noColumnsToRead_{false};
-
-  // Set by setNativeTimestampFilter(): the type timestamps are read as before
-  // filtering, EMPTY for their native units.
-  std::optional<cudf::data_type> nativeTimestampType_;
 
   // The session's timestamp type, which callers see timestamps as.
   const cudf::data_type sessionTimestampType_;
 
  private:
-  // Stores row group indices for one Parquet source.
-  using RowGroupIndices = std::vector<cudf::size_type>;
+  // Open the data source and the reader of the split's file format. Marks
+  // the split empty when its missing data file is ignored.
+  void createReader();
 
-  // Stores row group indices by split.
-  using RowGroupIndicesBySplit = std::vector<RowGroupIndices>;
-
-  // Stores per-split row group indices by read pass.
-  using RowGroupPasses = std::vector<RowGroupIndicesBySplit>;
-
-  // Tracks how far the row group passes of the current split have been read.
-  struct RowGroupPassState {
-    // Row groups to read, indexed as passes[pass][split][rowGroup], in read
-    // order.
-    RowGroupPasses passes;
-
-    // The pass being materialized.
-    size_t currentPass{0};
-
-    // Whether the chunked read of the current pass has been set up.
-    bool isChunkingSetup{false};
-
-    // Owns the device data of the current pass.
-    ByteRangeFetch fetch;
-  };
-
-  // Setup the cuDF reader options
-  void setupReaderOptions();
-
-  // Setup Parquet column and offset indexes for the cudf split reader.
-  void setupPageIndexes();
-
-  // Return the row groups to read, grouped into passes bounded by the pass
-  // read limit. Empty when the split has no row groups left after pruning.
-  RowGroupPasses selectRowGroupPasses();
-
-  // Wait for the column chunks of the current pass, fetching them first if
-  // that has not started yet, and set up its chunked read.
-  void setupChunkingForCurrentPass(rmm::device_async_resource_ref mr);
-
-  // Wait for any reads of the current pass, then release its column chunk data.
-  void releaseCurrentPassData();
+  // Rebuild the subfield filter against the file's timestamp units and
+  // decimal storage types when it filters such a column.
+  void setupSplitFilters();
 
   std::shared_ptr<CudfHiveConfig> cudfHiveConfig_;
   memory::MemoryPool* pool_;
 
-  // cuDF split reader stuff.
   std::shared_ptr<cudf::io::datasource> dataSource_;
-  cudf::io::parquet_reader_options readerOptions_;
-  CudfParquetReaderPtr splitReader_;
 
-  // Row group passes and byte fetch states.
-  std::unique_ptr<RowGroupPassState> passState_;
-  bool serializeIoRequests_{false};
+  // Row type of the table the subfield filters run on. It holds the read
+  // columns, then the partition keys.
+  const RowTypePtr tableRowType_;
 
-  // Chunk and pass read limits resolved from the session when the reader is
-  // created.
-  std::size_t chunkReadLimit_{0};
-  std::size_t passReadLimit_{0};
+  // Scan-level AST of the subfield filters, shared with the data source.
+  const std::shared_ptr<const FilterAst> scanFilterAst_;
+
+  // Filter the row reader applies, in the file's types. It is the same as
+  // 'scanFilterAst_' unless rebuilt for the split.
+  std::shared_ptr<const FilterAst> pushdownFilter_;
+
+  // Whole filter over the read table, in Velox types. It is
+  // 'scanFilterAst_' unless rebuilt for the split's timestamp units.
+  std::shared_ptr<const FilterAst> logicalFilter_;
+
+  // Type the row reader reads timestamps as, EMPTY for each column's own
+  // unit, when a filter must compare them at the file's units. next() casts
+  // them to the session type after filtering.
+  std::optional<cudf::data_type> timestampReadType_;
+
+  // cuDF reader of the split's file format, and the row reader it creates.
+  std::unique_ptr<CudfReader> baseReader_;
+  std::unique_ptr<CudfRowReader> baseRowReader_;
 
   dwio::common::ReaderOptions baseReaderOpts_;
-  const cudf::ast::expression* subfieldFilterAst_;
-  cudf::ast::expression const* pushdownFilterExpr_;
-  bool hasSplitSpecificPushdownFilter_{false};
+
   // Set when an ignored missing data file leaves nothing to read.
   bool emptySplit_{false};
 

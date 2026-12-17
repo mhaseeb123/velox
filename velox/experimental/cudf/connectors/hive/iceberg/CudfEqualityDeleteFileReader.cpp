@@ -180,9 +180,9 @@ void CudfEqualityDeleteFileReader::directReadEqualityDeleteFile(
           .column_names(equalityColumnNames_)
           .build();
   auto stream = cudfGlobalStreamPool().get_stream();
-  auto mr = get_output_mr();
+  const auto mr = withTempMr(get_output_mr());
   deleteKeyTable_ = castDecimalColumnsToVeloxTypes(
-      cudf::io::read_parquet(options, stream, withTempMr(mr)).tbl,
+      cudf::io::read_parquet(options, stream, mr).tbl,
       equalityColumnTypes,
       /*numPrependedColumns=*/0,
       stream,

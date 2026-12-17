@@ -42,7 +42,6 @@
 #include "velox/core/QueryCtx.h"
 #include "velox/expression/ExprOptimizer.h"
 #include "velox/expression/ExprToSubfieldFilter.h"
-#include "velox/functions/lib/string/StringImpl.h"
 #include "velox/type/Filter.h"
 
 #include <cudf/column/column_factories.hpp>
@@ -51,7 +50,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <span>
 #include <utility>
 
 namespace facebook::velox::cudf_velox::connector::hive {
@@ -60,201 +58,6 @@ using namespace facebook::velox::connector;
 using namespace facebook::velox::connector::hive;
 
 namespace {
-
-std::optional<cudf::type_id> parquetIntegerType(
-    const cudf::io::parquet::SchemaElement& schema) {
-  using LogicalType = cudf::io::parquet::LogicalType;
-  using ParquetType = cudf::io::parquet::Type;
-
-  if (schema.logical_type.has_value()) {
-    if (schema.logical_type->type != LogicalType::INTEGER) {
-      return std::nullopt;
-    }
-    const auto isSigned = schema.logical_type->is_signed();
-    switch (schema.logical_type->bit_width()) {
-      case 8:
-        return isSigned ? cudf::type_id::INT8 : cudf::type_id::UINT8;
-      case 16:
-        return isSigned ? cudf::type_id::INT16 : cudf::type_id::UINT16;
-      case 32:
-        return isSigned ? cudf::type_id::INT32 : cudf::type_id::UINT32;
-      case 64:
-        return isSigned ? cudf::type_id::INT64 : cudf::type_id::UINT64;
-      default:
-        VELOX_FAIL(
-            "Invalid Parquet integer bit width: {}",
-            schema.logical_type->bit_width());
-    }
-  }
-  switch (schema.type) {
-    case ParquetType::INT32:
-      return cudf::type_id::INT32;
-    case ParquetType::INT64:
-      return cudf::type_id::INT64;
-    default:
-      return std::nullopt;
-  }
-}
-
-std::optional<SubfieldFilterDecimalType> parquetDecimalType(
-    const cudf::io::parquet::SchemaElement& schema) {
-  using ParquetType = cudf::io::parquet::Type;
-
-  if (!schema.logical_type.has_value() ||
-      schema.logical_type->type != cudf::io::parquet::LogicalType::DECIMAL) {
-    if (const auto integerType = parquetIntegerType(schema)) {
-      return SubfieldFilterDecimalType{*integerType, 0};
-    }
-    return std::nullopt;
-  }
-
-  const auto scale = schema.decimal_scale;
-  VELOX_CHECK_EQ(
-      schema.logical_type->scale(),
-      scale,
-      "Parquet decimal logical type and schema element scales differ");
-  auto decimalType = [&]() -> cudf::type_id {
-    switch (schema.type) {
-      case ParquetType::INT32:
-        return cudf::type_id::DECIMAL32;
-      case ParquetType::INT64:
-        return cudf::type_id::DECIMAL64;
-      case ParquetType::FIXED_LEN_BYTE_ARRAY:
-        VELOX_CHECK_GT(
-            schema.type_length,
-            0,
-            "Invalid fixed-length Parquet decimal width");
-        if (std::cmp_less_equal(schema.type_length, sizeof(int32_t))) {
-          return cudf::type_id::DECIMAL32;
-        }
-        if (std::cmp_less_equal(schema.type_length, sizeof(int64_t))) {
-          return cudf::type_id::DECIMAL64;
-        }
-        if (std::cmp_less_equal(schema.type_length, sizeof(int128_t))) {
-          return cudf::type_id::DECIMAL128;
-        }
-        VELOX_FAIL(
-            "Unsupported fixed-length Parquet decimal width: {}",
-            schema.type_length);
-      case ParquetType::BYTE_ARRAY: {
-        const auto precision = schema.logical_type->precision();
-        VELOX_CHECK_GT(
-            precision, 0, "Parquet decimal is missing a valid precision");
-        VELOX_CHECK_LE(
-            precision,
-            LongDecimalType::kMaxPrecision,
-            "Parquet decimal precision exceeds the maximum supported precision");
-        if (precision <= std::numeric_limits<int32_t>::digits10) {
-          return cudf::type_id::DECIMAL32;
-        }
-        if (precision <= std::numeric_limits<int64_t>::digits10) {
-          return cudf::type_id::DECIMAL64;
-        }
-        return cudf::type_id::DECIMAL128;
-      }
-      default:
-        VELOX_FAIL(
-            "Unsupported physical Parquet type for decimal column: {}",
-            static_cast<int32_t>(schema.type));
-    }
-  }();
-  return SubfieldFilterDecimalType{decimalType, scale};
-}
-
-SubfieldFilterDecimalTypes parquetDecimalTypes(
-    std::span<const cudf::io::parquet::SchemaElement> metadataSchema,
-    const RowTypePtr& readerSchema,
-    bool fileColumnNamesReadAsLowerCase) {
-  VELOX_CHECK(
-      !metadataSchema.empty(), "Cannot build a filter from an empty schema");
-
-  SubfieldFilterDecimalTypes decimalTypes;
-  for (const auto childIndex : metadataSchema.front().children_idx) {
-    VELOX_CHECK_LT(
-        childIndex,
-        metadataSchema.size(),
-        "Parquet schema child index out of range");
-    const auto& child = metadataSchema[childIndex];
-    const auto name = fileColumnNamesReadAsLowerCase
-        ? functions::stringImpl::utf8StrToLowerCopy(child.name)
-        : child.name;
-    if (!readerSchema->containsChild(name)) {
-      continue;
-    }
-    const auto& logicalType = readerSchema->findChild(name);
-    if (logicalType->isDecimal()) {
-      if (auto decimalType = parquetDecimalType(child)) {
-        if (cudf::is_fixed_point(cudf::data_type{decimalType->type})) {
-          const auto [_, tableScale] = getDecimalPrecisionScale(*logicalType);
-          VELOX_CHECK_LE(
-              decimalType->scale,
-              tableScale,
-              "Parquet decimal scale of '{}' exceeds the table scale",
-              name);
-        }
-        decimalTypes.emplace(name, *decimalType);
-      }
-    }
-  }
-  return decimalTypes;
-}
-
-SubfieldFilterTimestampTypes parquetTimestampTypes(
-    std::span<const cudf::io::parquet::SchemaElement> schema,
-    bool fileColumnNamesReadAsLowerCase) {
-  using ParquetType = cudf::io::parquet::Type;
-  using ConvertedType = cudf::io::parquet::ConvertedType;
-  VELOX_CHECK(!schema.empty(), "Cannot build a filter from an empty schema");
-  SubfieldFilterTimestampTypes types;
-  for (const auto index : schema.front().children_idx) {
-    VELOX_CHECK_LT(
-        index, schema.size(), "Parquet schema child index out of range");
-    const auto& column = schema[index];
-    std::optional<cudf::type_id> type;
-    if (column.type == ParquetType::INT96) {
-      type = cudf::type_id::TIMESTAMP_NANOSECONDS;
-    } else if (column.logical_type.has_value()) {
-      const auto& logical = *column.logical_type;
-      if (logical.is_timestamp_millis()) {
-        type = cudf::type_id::TIMESTAMP_MILLISECONDS;
-      } else if (logical.is_timestamp_micros()) {
-        type = cudf::type_id::TIMESTAMP_MICROSECONDS;
-      } else if (logical.is_timestamp_nanos()) {
-        type = cudf::type_id::TIMESTAMP_NANOSECONDS;
-      }
-    } else if (column.converted_type == ConvertedType::TIMESTAMP_MILLIS) {
-      type = cudf::type_id::TIMESTAMP_MILLISECONDS;
-    } else if (column.converted_type == ConvertedType::TIMESTAMP_MICROS) {
-      type = cudf::type_id::TIMESTAMP_MICROSECONDS;
-    }
-    if (type) {
-      types.emplace(
-          fileColumnNamesReadAsLowerCase
-              ? functions::stringImpl::utf8StrToLowerCopy(column.name)
-              : column.name,
-          *type);
-    }
-  }
-  return types;
-}
-
-// cuDF overrides the timestamp unit for all of a file's columns at once and
-// decodes INT96 as int64 nanoseconds, which overflow outside 1677-2262. Read
-// files with any INT96 column as microseconds unless the session asks for
-// nanoseconds; otherwise keep each column's native unit (EMPTY).
-cudf::data_type parquetTimestampReadType(
-    std::span<const cudf::io::parquet::SchemaElement> schema,
-    cudf::type_id sessionType) {
-  if (std::ranges::none_of(schema, [](const auto& element) {
-        return element.type == cudf::io::parquet::Type::INT96;
-      })) {
-    return cudf::data_type{cudf::type_id::EMPTY};
-  }
-  return cudf::data_type{
-      sessionType == cudf::type_id::TIMESTAMP_NANOSECONDS
-          ? sessionType
-          : cudf::type_id::TIMESTAMP_MICROSECONDS};
-}
 
 // Returns whether a constant-folded filter keeps every row. A null constant
 // keeps none, matching SQL three-valued logic.
@@ -605,11 +408,11 @@ CudfHiveDataSource::CudfHiveDataSource(
       !reason.has_value(),
       "Table scan must run on the CPU data source: {}",
       *reason);
-  subfieldFilters_ = std::move(filters.subfieldFilters);
+  auto subfieldFilters = std::move(filters.subfieldFilters);
 
   // A filter on a partition key decides for the whole split, so it is tested
   // per split instead of being compiled into the reader's filter.
-  for (auto it = subfieldFilters_.begin(); it != subfieldFilters_.end();) {
+  for (auto it = subfieldFilters.begin(); it != subfieldFilters.end();) {
     const auto& subfield = it->first;
     const auto* partitionKey = subfield.path().size() == 1
         ? partitionKeyHandle(subfield.baseName())
@@ -621,11 +424,13 @@ CudfHiveDataSource::CudfHiveDataSource(
     addPartitionKey(
         subfield.baseName(), partitionKey->dataType(), *partitionKey);
     partitionKeyFilters_.emplace(subfield.clone(), std::move(it->second));
-    it = subfieldFilters_.erase(it);
+    it = subfieldFilters.erase(it);
   }
+  subfieldFilters_ = std::make_shared<const common::SubfieldFilters>(
+      std::move(subfieldFilters));
 
   // Add fields in the filter to the columns to read if not there
-  for (const auto& [field, _] : subfieldFilters_) {
+  for (const auto& [field, _] : *subfieldFilters_) {
     if (readColumnSet_.count(field.toString()) == 0) {
       readColumnSet_.emplace(field.toString());
       readColumnNames_.emplace_back(field.toString());
@@ -673,19 +478,12 @@ CudfHiveDataSource::CudfHiveDataSource(
         optimizeQueryCtx_->queryConfig());
   }
 
-  // Keep an AST with logical decimal widths for filters that must run after the
-  // Parquet read. addSplit() rebuilds it at each file's timestamp units and,
-  // for decimal filters, builds a second AST with physical widths for pushdown.
-  if (!subfieldFilters_.empty()) {
+  // Build the subfield filter AST over Velox types once, shared by every split.
+  // The split reader may build its own against a file's types.
+  if (!subfieldFilters_->empty()) {
     auto const readerFilterType = getTableRowType();
-    hasDecimalSubfieldFilter_ =
-        hasDecimalSubfieldFilter(subfieldFilters_, readerFilterType);
-    hasTimestampSubfieldFilter_ =
-        hasTimestampSubfieldFilter(subfieldFilters_, readerFilterType);
-    subfieldFilterAst_ = &createAstFromSubfieldFilters(
-        subfieldFilters_,
-        subfieldTree_,
-        subfieldScalars_,
+    scanFilterAst_ = createAstFromSubfieldFilters(
+        *subfieldFilters_,
         readerFilterType,
         {.timestampType = constantTimestampType(
              *cudfHiveConfig_, connectorQueryCtx_->sessionProperties())});
@@ -722,7 +520,9 @@ std::unique_ptr<CudfSplitReader> CudfHiveDataSource::createCudfSplitReader() {
       cudfHiveConfig_,
       ioStatistics_,
       ioStats_,
-      subfieldFilterAst_);
+      scanFilterAst_,
+      subfieldFilters_,
+      getTableRowType());
 }
 
 void CudfHiveDataSource::convertSplit(std::shared_ptr<ConnectorSplit> split) {
@@ -795,59 +595,6 @@ void CudfHiveDataSource::addSplit(std::shared_ptr<ConnectorSplit> split) {
     return;
   }
 
-  // An empty split has no footer to build the filter from.
-  if ((hasDecimalSubfieldFilter_ or hasTimestampSubfieldFilter_) and
-      not cudfSplitReader_->fileMetaDatas().empty()) {
-    const auto& fileMetadatas = cudfSplitReader_->fileMetaDatas();
-    const auto readerFilterType = getTableRowType();
-    const HiveConfig hiveConfig(cudfHiveConfig_->config());
-    const auto fileColumnNamesReadAsLowerCase =
-        hiveConfig.isFileColumnNamesReadAsLowerCase(
-            connectorQueryCtx_->sessionProperties());
-    const auto timestampType = constantTimestampType(
-        *cudfHiveConfig_, connectorQueryCtx_->sessionProperties());
-    SubfieldFilterTimestampTypes timestampTypes;
-    if (hasTimestampSubfieldFilter_) {
-      const auto& schema = fileMetadatas.front().schema;
-      const auto readType = parquetTimestampReadType(schema, timestampType);
-      timestampTypes =
-          parquetTimestampTypes(schema, fileColumnNamesReadAsLowerCase);
-      if (readType.id() != cudf::type_id::EMPTY) {
-        for (auto& [_, type] : timestampTypes) {
-          type = readType.id();
-        }
-      }
-      subfieldTree_ = cudf::ast::tree{};
-      subfieldScalars_.clear();
-      subfieldFilterAst_ = &createAstFromSubfieldFilters(
-          subfieldFilters_,
-          subfieldTree_,
-          subfieldScalars_,
-          readerFilterType,
-          {.timestampTypes = &timestampTypes, .timestampType = timestampType});
-      cudfSplitReader_->setNativeTimestampFilter(subfieldFilterAst_, readType);
-    }
-    // Without a decimal filter, the pushdown AST would match the one above.
-    if (!hasDecimalSubfieldFilter_) {
-      cudfSplitReader_->setPushdownFilter(subfieldFilterAst_);
-    } else {
-      pushdownFilterTree_ = cudf::ast::tree{};
-      pushdownFilterScalars_.clear();
-      const auto decimalTypes = parquetDecimalTypes(
-          fileMetadatas.front().schema,
-          readerFilterType,
-          fileColumnNamesReadAsLowerCase);
-      const auto& filter = createAstFromSubfieldFilters(
-          subfieldFilters_,
-          pushdownFilterTree_,
-          pushdownFilterScalars_,
-          readerFilterType,
-          {.decimalTypes = &decimalTypes,
-           .timestampTypes = &timestampTypes,
-           .timestampType = timestampType});
-      cudfSplitReader_->setPushdownFilter(&filter);
-    }
-  }
   cudfSplitReader_->prepareSplit(runtimeStats_);
 
   // An ignored missing file leaves nothing to read.
@@ -908,20 +655,7 @@ void CudfHiveDataSource::setFromDataSource(std::unique_ptr<DataSource> source) {
   completedBytes_ += preparedSource->completedBytes_;
   completedRows_ += preparedSource->completedRows_;
 
-  // Drop the reader of the previous split before replacing the AST storage it
-  // references below.
   cudfSplitReader_.reset();
-
-  // The reader's Parquet filter references the AST expressions and literal
-  // scalars owned by 'source', which is freed right after this call. Adopt that
-  // storage so the reader keeps pointing at live expressions; the nodes are
-  // heap-allocated, so moving the owners does not move the expressions.
-  subfieldScalars_ = std::move(preparedSource->subfieldScalars_);
-  subfieldTree_ = std::move(preparedSource->subfieldTree_);
-  subfieldFilterAst_ = preparedSource->subfieldFilterAst_;
-  pushdownFilterScalars_ = std::move(preparedSource->pushdownFilterScalars_);
-  pushdownFilterTree_ = std::move(preparedSource->pushdownFilterTree_);
-
   cudfSplitReader_ = std::move(preparedSource->cudfSplitReader_);
   partitionKeyScalars_ = std::move(preparedSource->partitionKeyScalars_);
 
@@ -1222,7 +956,7 @@ void CudfHiveDataSource::recordSkippedSplit() {
   }
 }
 
-const RowTypePtr CudfHiveDataSource::getTableRowType() {
+RowTypePtr CudfHiveDataSource::getTableRowType() {
   if (cachedTableRowType_) {
     return cachedTableRowType_;
   }

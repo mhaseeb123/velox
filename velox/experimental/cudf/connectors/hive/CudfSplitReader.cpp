@@ -19,6 +19,7 @@
 #include "velox/experimental/cudf/connectors/hive/CudfSplitReader.h"
 #include "velox/experimental/cudf/exec/GpuResources.h"
 #include "velox/experimental/cudf/exec/VeloxCudfInterop.h"
+#include "velox/experimental/cudf/expression/SubfieldFiltersToAst.h"
 
 #include "velox/common/caching/CacheTTLController.h"
 #include "velox/common/file/FileSystems.h"
@@ -29,17 +30,12 @@
 #include "velox/connectors/hive/HiveConnectorSplit.h"
 #include "velox/connectors/hive/HiveDataSource.h"
 #include "velox/connectors/hive/TableHandle.h"
-#include "velox/functions/lib/string/StringImpl.h"
 #ifdef VELOX_ENABLE_ABFS
 #include "velox/connectors/hive/storage_adapters/abfs/AbfsUtil.h"
 #endif
 
 #include <cudf/column/column.hpp>
 #include <cudf/io/datasource.hpp>
-#include <cudf/io/experimental/hybrid_scan_multifile.hpp>
-#include <cudf/io/parquet.hpp>
-#include <cudf/io/parquet_metadata.hpp>
-#include <cudf/io/text/byte_range_info.hpp>
 #include <cudf/io/types.hpp>
 #include <cudf/lists/lists_column_view.hpp>
 #include <cudf/table/table.hpp>
@@ -53,11 +49,8 @@
 #include <algorithm>
 #include <limits>
 #include <memory>
-#include <numeric>
-#include <ranges>
 #include <span>
 #include <system_error>
-#include <tuple>
 #include <utility>
 
 namespace facebook::velox::cudf_velox::connector::hive {
@@ -106,12 +99,12 @@ std::unique_ptr<cudf::column> castDecimalColumns(
     std::unique_ptr<cudf::column> col,
     const TypePtr& veloxType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cudf::memory_resources mr) {
   // Decimal type (base case)
   if (veloxType->isDecimal()) {
     auto const targetType = veloxToCudfDataType(veloxType);
     if (col->type() != targetType) {
-      return cudf::cast(col->view(), targetType, stream, withTempMr(mr));
+      return cudf::cast(col->view(), targetType, stream, mr);
     }
     return col;
   }
@@ -158,11 +151,11 @@ std::unique_ptr<cudf::column> castTimestampColumns(
     std::unique_ptr<cudf::column> column,
     cudf::data_type target,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cudf::memory_resources mr) {
   if (cudf::is_timestamp(column->type()) &&
       column->type().id() != cudf::type_id::TIMESTAMP_DAYS) {
     if (column->type() != target) {
-      return cudf::cast(column->view(), target, stream, withTempMr(mr));
+      return cudf::cast(column->view(), target, stream, mr);
     }
   } else if (column->num_children() > 0) {
     return rebuildWithTransformedChildren(
@@ -182,7 +175,7 @@ std::unique_ptr<cudf::table> castDecimalColumnsToVeloxTypes(
     std::span<const TypePtr> columnTypes,
     size_t numPrependedColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cudf::memory_resources mr) {
   VELOX_CHECK_EQ(
       numPrependedColumns + columnTypes.size(),
       table->view().num_columns(),
@@ -213,7 +206,9 @@ CudfSplitReader::CudfSplitReader(
     const std::shared_ptr<CudfHiveConfig>& cudfHiveConfig,
     const std::shared_ptr<io::IoStatistics>& ioStatistics,
     const std::shared_ptr<IoStats>& ioStats,
-    const cudf::ast::expression* subfieldFilterAst)
+    std::shared_ptr<const FilterAst> scanFilterAst,
+    std::shared_ptr<const common::SubfieldFilters> subfieldFilters,
+    RowTypePtr tableRowType)
     : NvtxHelper(
           nvtx3::rgb{80, 171, 241},
           std::nullopt,
@@ -228,13 +223,17 @@ CudfSplitReader::CudfSplitReader(
       connectorQueryCtx_(connectorQueryCtx),
       ioStatistics_(ioStatistics),
       ioStats_(ioStats),
+      subfieldFilters_(std::move(subfieldFilters)),
       sessionTimestampType_(cudfHiveConfig->timestampTypeSession(
           connectorQueryCtx->sessionProperties())),
       cudfHiveConfig_(cudfHiveConfig),
       pool_(connectorQueryCtx->memoryPool()),
-      baseReaderOpts_(pool_, nullptr),
-      subfieldFilterAst_(subfieldFilterAst),
-      pushdownFilterExpr_(subfieldFilterAst) {
+      tableRowType_(std::move(tableRowType)),
+      scanFilterAst_(std::move(scanFilterAst)),
+      pushdownFilter_(scanFilterAst_),
+      logicalFilter_(scanFilterAst_),
+      baseReaderOpts_(pool_, nullptr) {
+  VELOX_CHECK_NOT_NULL(subfieldFilters_);
   VELOX_CHECK_GE(
       readColumnNames_.size(),
       readColumnTypes_.size(),
@@ -265,123 +264,26 @@ CudfSplitReader::CudfSplitReader(
       hiveConfig.maxCoalescedBytes(sessionProperties));
   baseReaderOpts_.setMaxCoalesceDistance(
       hiveConfig.maxCoalescedDistanceBytes(sessionProperties));
-  caseInsensitiveColumnNames_ =
-      hiveConfig.isFileColumnNamesReadAsLowerCase(sessionProperties);
 }
 
-CudfSplitReader::~CudfSplitReader() {
-  // A split abandoned before it is read, e.g. when the task is cancelled while
-  // the preloader prepares it, can still have reads in flight or queued.
-  if (passState_ == nullptr) {
-    return;
-  }
-  try {
-    releaseCurrentPassData();
-  } catch (const std::exception& e) {
-    // The data of a failed read is being dropped anyway, so the failure must
-    // not propagate out of the destructor.
-    LOG(ERROR) << fmt::format(
-        "Failed to discard the reads of an abandoned split. Path: {}. Error: {}.",
-        split_ != nullptr ? split_->filePath : "unknown",
-        e.what());
-  }
-}
+CudfSplitReader::~CudfSplitReader() = default;
 
 void CudfSplitReader::prepareSplitInternal(
     dwio::common::RuntimeStats& /*runtimeStats*/) {
-  // Read file metadata and cache schema information
-  cacheSchemaFromMetadata();
-
   // No columns to read (e.g. `count(*)`): take the row count from the footer.
-  noColumnsToRead_ = readColumnNames_.empty();
-  if (noColumnsToRead_) {
+  if (readColumnNames_.empty()) {
     VELOX_CHECK_NULL(
         pushdownFilter(),
         "A footer-derived row count cannot honor a pushed-down filter");
     return;
   }
 
-  createCudfReader();
-}
-
-void CudfSplitReader::cacheSchemaFromMetadata() {
-  fileMetaDatas();
-
-  VELOX_CHECK_EQ(
-      fileMetaDatas_.size(),
-      1,
-      "Expected a single parquet footer for the split's data file");
-  const auto& meta = fileMetaDatas_.front();
-  VELOX_CHECK(not meta.schema.empty(), "Parquet footer schema is empty");
-  VELOX_CHECK_GE(meta.num_rows, 0, "Parquet footer reports negative row count");
-  std::tie(baseReadOffset_, splitRowCount_) = computeSplitRowRange();
-
-  const auto& root = meta.schema.front();
-  fileColumnNames_.clear();
-  fileColumnNames_.reserve(root.children_idx.size());
-  for (const auto childIdx : root.children_idx) {
-    VELOX_CHECK_LT(
-        childIdx,
-        meta.schema.size(),
-        "Parquet schema child index out of range");
-    const auto& name = meta.schema[childIdx].name;
-    fileColumnNames_.insert(
-        caseInsensitiveColumnNames_
-            ? ::facebook::velox::functions::stringImpl::utf8StrToLowerCopy(name)
-            : name);
-  }
-}
-
-std::pair<std::size_t, std::size_t> CudfSplitReader::computeSplitRowRange()
-    const {
-  // Note: This function implements the same logic as cuDF's hybrid scan
-  // reader's `filter_row_groups_with_byte_range()` API
-  const auto rowGroupOffset = [](const auto& rowGroup) {
-    if (rowGroup.file_offset.has_value()) {
-      return rowGroup.file_offset.value();
-    }
-    if (rowGroup.columns.front().file_offset != 0) {
-      return rowGroup.columns.front().file_offset;
-    }
-    const auto& column = rowGroup.columns.front().meta_data;
-    return column.dictionary_page_offset != 0
-        ? std::min(column.dictionary_page_offset, column.data_page_offset)
-        : column.data_page_offset;
-  };
-
-  std::size_t startRow{0};
-  std::size_t numRows{0};
-  for (const auto& rowGroup : fileMetaDatas_.front().row_groups) {
-    VELOX_CHECK(
-        not rowGroup.columns.empty(),
-        "Parquet footer reports a row group with no column chunks");
-    const auto offset = rowGroupOffset(rowGroup);
-    if (std::cmp_less(offset, split_->start)) {
-      startRow += rowGroup.num_rows;
-    } else if (offset - split_->start < split_->size()) {
-      numRows += rowGroup.num_rows;
-    }
-  }
-  return {startRow, numRows};
-}
-
-void CudfSplitReader::setPushdownFilter(const cudf::ast::expression* filter) {
-  VELOX_CHECK_NOT_NULL(filter);
-  pushdownFilterExpr_ = filter;
-  hasSplitSpecificPushdownFilter_ = true;
-}
-
-void CudfSplitReader::setNativeTimestampFilter(
-    const cudf::ast::expression* filter,
-    cudf::data_type timestampType) {
-  VELOX_CHECK_NOT_NULL(filter);
-  subfieldFilterAst_ = filter;
-  nativeTimestampType_ = timestampType;
+  createRowReader();
 }
 
 void CudfSplitReader::prepareSplit(dwio::common::RuntimeStats& runtimeStats) {
   stream_ = cudfGlobalStreamPool().get_stream();
-  fileMetaDatas();
+  createReader();
   if (emptySplit_) {
     return;
   }
@@ -400,8 +302,7 @@ void CudfSplitReader::prepareSplit(dwio::common::RuntimeStats& runtimeStats) {
   }
 }
 
-std::optional<CudfSplitReader::TableChunk> CudfSplitReader::next(
-    uint64_t /*size*/) {
+std::optional<TableChunk> CudfSplitReader::next(uint64_t /*size*/) {
   VELOX_NVTX_OPERATOR_FUNC_RANGE();
 
   // Record start time before reading chunk
@@ -414,11 +315,14 @@ std::optional<CudfSplitReader::TableChunk> CudfSplitReader::next(
 
   // Filters applied in readNextChunk() compare at the read units; callers see
   // only the session unit.
-  if (nativeTimestampType_) {
+  if (timestampReadType_) {
     auto columns = chunkOpt->table->release();
     for (auto& column : columns) {
       column = castTimestampColumns(
-          std::move(column), sessionTimestampType_, stream_, get_output_mr());
+          std::move(column),
+          sessionTimestampType_,
+          stream_,
+          withTempMr(get_output_mr()));
     }
     chunkOpt->table = std::make_unique<cudf::table>(std::move(columns));
   }
@@ -442,8 +346,8 @@ void CudfSplitReader::setConnectorQueryCtx(
   connectorQueryCtx_ = connectorQueryCtx;
 }
 
-std::optional<CudfSplitReader::TableChunk> CudfSplitReader::readNextChunk() {
-  if (noColumnsToRead_) {
+std::optional<TableChunk> CudfSplitReader::readNextChunk() {
+  if (readColumnNames_.empty()) {
     // A Velox vector holds at most `vector_size_t` rows, so the footer row
     // count of a larger split is returned over several tables.
     const auto numRows = std::min<std::size_t>(
@@ -459,133 +363,45 @@ std::optional<CudfSplitReader::TableChunk> CudfSplitReader::readNextChunk() {
         static_cast<vector_size_t>(numRows)};
   }
 
-  VELOX_CHECK_NOT_NULL(splitReader_, "cuDF parquet reader not present");
-  VELOX_CHECK_NOT_NULL(passState_, "Row group pass state not present");
+  VELOX_CHECK_NOT_NULL(baseRowReader_, "cuDF row reader not present");
 
-  auto outputMr = determineCudfMemoryResource();
-
-  if (passState_->currentPass >= passState_->passes.size()) {
+  auto chunk = baseRowReader_->next();
+  if (not chunk.has_value()) {
     return std::nullopt;
   }
-
-  if (not passState_->isChunkingSetup) {
-    setupChunkingForCurrentPass(outputMr);
-    VELOX_CHECK(
-        splitReader_->has_next_table_chunk(),
-        "cuDF row group pass did not produce a table chunk");
-  }
-
-  auto tableWithMetadata = splitReader_->materialize_all_columns_chunk();
-
-  // This was the last chunk of the pass. Drop its fetch buffers and begin
-  // I/O for the next pass while the caller consumes this table.
-  if (not splitReader_->has_next_table_chunk()) {
-    releaseCurrentPassData();
-    passState_->isChunkingSetup = false;
-    ++passState_->currentPass;
-    if (passState_->currentPass < passState_->passes.size()) {
-      startColumnChunkFetch();
-    } else {
-      passState_->passes.clear();
-    }
-  }
-
-  auto table = castDecimalColumnsToVeloxTypes(
-      std::move(tableWithMetadata.tbl),
+  chunk->table = castDecimalColumnsToVeloxTypes(
+      std::move(chunk->table),
       readColumnTypes_,
       prependRowIndex_ ? 1 : 0,
       stream_,
-      outputMr);
-  const auto numRows = table->num_rows();
-  return TableChunk{std::move(table), numRows};
+      determineCudfMemoryResource());
+  return chunk;
 }
 
 void CudfSplitReader::startColumnChunkFetch() {
-  // Return if there's no passes or if the fetch is already started or if
-  // the chunking is already setup.
-  if (passState_ == nullptr or
-      passState_->currentPass >= passState_->passes.size() or
-      passState_->fetch.pending.valid() or passState_->isChunkingSetup) {
-    return;
+  if (baseRowReader_ != nullptr) {
+    baseRowReader_->startFetch();
   }
-
-  const auto& rowGroupIndices = passState_->passes[passState_->currentPass];
-
-  // Byte ranges are flattened across sources; the source index map is only
-  // needed once a reader spans multiple data sources.
-  const auto columnChunkByteRanges =
-      splitReader_
-          ->all_column_chunks_byte_ranges(rowGroupIndices, readerOptions_)
-          .first;
-
-  nvtxRangePush("startColumnChunkFetch");
-  passState_->fetch = fetchByteRangesAsync(
-      dataSource_,
-      columnChunkByteRanges,
-      serializeIoRequests_,
-      stream_,
-      tempMrs());
-  nvtxRangePop();
-}
-
-void CudfSplitReader::setupChunkingForCurrentPass(
-    rmm::device_async_resource_ref mr) {
-  // No-op when the fetch was already started while preparing the split.
-  startColumnChunkFetch();
-
-  // Wait for all reads of the pass to complete.
-  passState_->fetch.wait();
-
-  splitReader_->setup_chunking_for_all_columns(
-      chunkReadLimit_,
-      passReadLimit_,
-      passState_->passes[passState_->currentPass],
-      passState_->fetch.data,
-      readerOptions_,
-      stream_,
-      withTempMr(mr));
-
-  passState_->isChunkingSetup = true;
-}
-
-void CudfSplitReader::releaseCurrentPassData() {
-  // Queued or active reads can still write into the buffers being released.
-  passState_->fetch.wait();
-  passState_->fetch = {};
 }
 
 void CudfSplitReader::resetSplit() {
-  if (passState_ != nullptr) {
-    releaseCurrentPassData();
-  }
-  splitReader_.reset();
-  passState_.reset();
+  baseRowReader_.reset();
+  baseReader_.reset();
   dataSource_.reset();
-  fileMetaDatas_.clear();
-  pushdownFilterExpr_ = subfieldFilterAst_;
-  hasSplitSpecificPushdownFilter_ = false;
   emptySplit_ = false;
-  fileColumnNames_.clear();
   baseReadOffset_ = 0;
   splitRowCount_ = 0;
-  readAllFileColumns_ = false;
-  noColumnsToRead_ = false;
 }
 
-cudf::ast::expression const* CudfSplitReader::pushdownFilter() const {
-  return pushdownFilterExpr_;
-}
-
-const cudf::ast::expression* CudfSplitReader::subfieldFilterAst() const {
-  return subfieldFilterAst_;
+const std::unordered_set<std::string>& CudfSplitReader::fileColumnNames()
+    const {
+  VELOX_CHECK_NOT_NULL(
+      baseReader_, "fileColumnNames() must be called after prepareSplit()");
+  return baseReader_->fileColumnNames();
 }
 
 bool CudfSplitReader::isSplitSkipped() const {
   return false;
-}
-
-bool CudfSplitReader::hasSplitSpecificPushdownFilter() const {
-  return hasSplitSpecificPushdownFilter_;
 }
 
 namespace {
@@ -610,8 +426,8 @@ bool CudfSplitReader::ignoreMissingFiles() const {
 
 void CudfSplitReader::markSplitEmpty() {
   emptySplit_ = true;
+  baseReader_.reset();
   dataSource_.reset();
-  fileMetaDatas_.clear();
 }
 
 void CudfSplitReader::setupCudfDataSource() {
@@ -737,186 +553,80 @@ void CudfSplitReader::setupCudfDataSource() {
       std::make_unique<BufferedInputDataSource>(std::move(bufferedInput));
 }
 
-void CudfSplitReader::setupReaderOptions() {
-  VELOX_CHECK_NOT_NULL(
-      dataSource_,
-      "CudfSplitReader does not have a datasource. Call setupCudfDataSource() first");
-
-  const auto* sessionProperties = connectorQueryCtx_->sessionProperties();
-
-  // Reader options
-  readerOptions_ =
-      cudf::io::parquet_reader_options::builder()
-          .use_pandas_metadata(
-              cudfHiveConfig_->isUsePandasMetadataSession(sessionProperties))
-          .use_arrow_schema(
-              cudfHiveConfig_->isUseArrowSchemaSession(sessionProperties))
-          .allow_mismatched_pq_schemas(
-              cudfHiveConfig_->isAllowMismatchedCudfHiveSchemasSession(
-                  sessionProperties))
-          .timestamp_type(nativeTimestampType_.value_or(sessionTimestampType_))
-          // cuDF currently only folds ASCII letters, unlike the CPU reader's
-          // UTF-8 folding, so non-ASCII names (rare case) that differ in case
-          // do not match.
-          .case_sensitive_names(not caseInsensitiveColumnNames_)
-          .build();
-
-  // Set skip_bytes and num_bytes if available
-  if (split_->start != 0) {
-    readerOptions_.set_skip_bytes(split_->start);
-  }
-  if (split_->size() != std::numeric_limits<uint64_t>::max()) {
-    readerOptions_.set_num_bytes(split_->size());
-  }
-
-  if (auto* filter = pushdownFilter(); filter != nullptr) {
-    readerOptions_.set_filter(*filter);
-  }
-
-  // Skip column selection when reading every file column in file order
-  if (not readAllFileColumns_) {
-    readerOptions_.set_column_names(readColumnNames_);
-  }
-
-  if (prependRowIndex_) {
-    readerOptions_.enable_prepend_row_index_column(true);
-  }
+cudf::memory_resources CudfSplitReader::determineCudfMemoryResource() const {
+  return withTempMr(get_output_mr());
 }
 
-rmm::device_async_resource_ref CudfSplitReader::determineCudfMemoryResource()
-    const {
-  return get_output_mr();
-}
-
-const std::vector<cudf::io::parquet::FileMetaData>&
-CudfSplitReader::fileMetaDatas() {
-  if (not fileMetaDatas_.empty()) {
-    return fileMetaDatas_;
-  }
-
+void CudfSplitReader::createReader() {
   // Setup the datasource
   setupCudfDataSource();
   if (emptySplit_) {
-    return fileMetaDatas_;
-  }
-
-  // Check that the datasource is set up
-  VELOX_CHECK_NOT_NULL(
-      dataSource_,
-      "CudfSplitReader does not have a datasource. Call setupCudfDataSource() first");
-
-  // Wrap the existing datasource without transferring ownership.
-  std::vector<std::unique_ptr<cudf::io::datasource>> sources;
-  sources.push_back(cudf::io::datasource::create(dataSource_.get()));
-  try {
-    fileMetaDatas_ = cudf::io::read_parquet_footers(sources);
-  } catch (const VeloxRuntimeError& e) {
-    // An open that knows the file size sends no request to the storage, so a
-    // missing file first shows at this read.
-    if (ignoreMissingFiles() and e.errorCode() == error_code::kFileNotFound) {
-      markSplitEmpty();
-      return fileMetaDatas_;
-    }
-    throw;
-  }
-  VELOX_CHECK_GE(
-      fileMetaDatas_.size(),
-      1,
-      "CudfSplitReader failed to read any parquet metadatas");
-  return fileMetaDatas_;
-}
-
-void CudfSplitReader::createCudfReader() {
-  fileMetaDatas();
-
-  // Check if we are reading all columns in order
-  const auto& schema = fileMetaDatas_.front().schema;
-  readAllFileColumns_ = std::ranges::equal(
-      schema.front().children_idx, readColumnNames_, {}, [&](auto childIdx) {
-        const auto& name = schema[childIdx].name;
-        return caseInsensitiveColumnNames_
-            ? ::facebook::velox::functions::stringImpl::utf8StrToLowerCopy(name)
-            : name;
-      });
-
-  // Setup reader options
-  setupReaderOptions();
-
-  // A reader spanning multiple sources also needs the byte range source index
-  // map to fetch column chunks from the matching data source.
-  VELOX_CHECK_EQ(
-      fileMetaDatas_.size(),
-      1,
-      "cuDF parquet reader supports a single parquet metadata per split");
-
-  const auto* sessionProperties = connectorQueryCtx_->sessionProperties();
-  chunkReadLimit_ =
-      cudfHiveConfig_->maxChunkReadLimitSession(sessionProperties);
-  passReadLimit_ = cudfHiveConfig_->maxPassReadLimitSession(sessionProperties);
-  serializeIoRequests_ =
-      cudfHiveConfig_->serializeIoRequestsSession(sessionProperties);
-
-  // Create a hybrid scan reader over all sources of the split
-  splitReader_ = std::make_unique<CudfParquetReader>(
-      std::move(fileMetaDatas_), readerOptions_);
-
-  setupPageIndexes();
-
-  passState_ = std::make_unique<RowGroupPassState>();
-  passState_->passes = selectRowGroupPasses();
-}
-
-void CudfSplitReader::setupPageIndexes() {
-  const auto pageIndexByteRanges = splitReader_->page_index_byte_ranges();
-
-  // No page index bytes
-  if (std::ranges::all_of(pageIndexByteRanges, [](const auto& byteRange) {
-        return byteRange.is_empty();
-      })) {
     return;
   }
 
-  [[maybe_unused]] auto [pageIndexBuffers, pageIndexData] =
-      fetchPageIndexes(dataSource_, pageIndexByteRanges);
-  splitReader_->setup_page_indexes(pageIndexData);
+  try {
+    baseReader_ = createCudfReader(
+        *split_,
+        dataSource_,
+        *cudfHiveConfig_,
+        connectorQueryCtx_->sessionProperties());
+  } catch (const VeloxRuntimeError& e) {
+    // An open that knows the file size sends no request to the storage, so a
+    // missing file first shows at the metadata read.
+    if (ignoreMissingFiles() and e.errorCode() == error_code::kFileNotFound) {
+      markSplitEmpty();
+      return;
+    }
+    throw;
+  }
+  baseReadOffset_ = baseReader_->splitStartRow();
+  splitRowCount_ = baseReader_->splitRowCount();
+  setupSplitFilters();
 }
 
-CudfSplitReader::RowGroupPasses CudfSplitReader::selectRowGroupPasses() {
-  auto rowGroupIndices = splitReader_->all_row_groups(readerOptions_);
-
-  // Filter row groups using row group byte ranges
-  if (readerOptions_.get_skip_bytes() > 0 or
-      readerOptions_.get_num_bytes().has_value()) {
-    rowGroupIndices = splitReader_->filter_row_groups_with_byte_range(
-        rowGroupIndices, readerOptions_);
+void CudfSplitReader::setupSplitFilters() {
+  const auto& subfieldFilters = *subfieldFilters_;
+  const auto hasDecimalFilter =
+      hasDecimalSubfieldFilter(subfieldFilters, tableRowType_);
+  const auto hasTimestampFilter =
+      hasTimestampSubfieldFilter(subfieldFilters, tableRowType_);
+  if (not hasDecimalFilter and not hasTimestampFilter) {
+    return;
   }
 
-  // Filter row groups using column chunk statistics
-  if (readerOptions_.get_filter().has_value()) {
-    rowGroupIndices = splitReader_->filter_row_groups_with_stats(
-        rowGroupIndices, readerOptions_, stream_);
+  const auto timestampType = sessionTimestampType_.id();
+  SubfieldFilterTimestampTypes timestampTypes;
+  if (hasTimestampFilter) {
+    auto readTypes = baseReader_->timestampReadTypes(timestampType);
+    timestampTypes = std::move(readTypes.columnTypes);
+    logicalFilter_ = createAstFromSubfieldFilters(
+        subfieldFilters,
+        tableRowType_,
+        {.timestampTypes = &timestampTypes, .timestampType = timestampType});
+    timestampReadType_ = readTypes.readType;
   }
-
-  const auto numRowGroups = std::accumulate(
-      rowGroupIndices.begin(),
-      rowGroupIndices.end(),
-      std::size_t{0},
-      [](auto sum, const auto& sourceRowGroups) {
-        return sum + sourceRowGroups.size();
-      });
-
-  // No row groups to read.
-  if (numRowGroups == 0) {
-    return {};
+  // Without a decimal filter, the pushdown AST would match the one above.
+  if (not hasDecimalFilter) {
+    pushdownFilter_ = logicalFilter_;
+    return;
   }
+  const auto decimalTypes = baseReader_->decimalTypes(tableRowType_);
+  pushdownFilter_ = createAstFromSubfieldFilters(
+      subfieldFilters,
+      tableRowType_,
+      {.decimalTypes = &decimalTypes,
+       .timestampTypes = &timestampTypes,
+       .timestampType = timestampType});
+}
 
-  // Construct row group passes using all (or selected) columns for pass memory
-  // estimation.
-  return splitReader_->construct_row_group_passes(
-      cudf::io::parquet::experimental::read_columns_mode::ALL_COLUMNS,
-      rowGroupIndices,
-      passReadLimit_,
-      readerOptions_);
+void CudfSplitReader::createRowReader() {
+  baseRowReader_ = baseReader_->createRowReader(
+      {.columnNames = readColumnNames_,
+       .filter = pushdownFilter(),
+       .prependRowIndex = prependRowIndex_,
+       .timestampType = timestampReadType_.value_or(sessionTimestampType_),
+       .stream = stream_,
+       .mr = determineCudfMemoryResource()});
 }
 
 void CudfSplitReader::totalScanTimeCalculator(void* userData) {
