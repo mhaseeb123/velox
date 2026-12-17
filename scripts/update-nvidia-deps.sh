@@ -94,13 +94,14 @@ fetch_github_api() {
   return 1
 }
 
-# Prints the GitHub organization that hosts a RAPIDS repository.
+# Prints the GitHub organization that hosts a RAPIDS repository. The
+# rapidsai/<repo> API paths of moved repositories return a 301 that curl does
+# not follow.
 get_org() {
-  if [[ $1 == "raft" ]]; then
-    echo "NVIDIA"
-  else
-    echo "rapidsai"
-  fi
+  case $1 in
+  cudf | cuvs | raft) echo "NVIDIA" ;;
+  *) echo "rapidsai" ;;
+  esac
 }
 
 get_commit_info() {
@@ -136,7 +137,7 @@ get_version() {
     echo "${BASH_REMATCH[1]}"
   else
     local response
-    response=$(fetch_github_api "repos/rapidsai/cudf/contents/VERSION?ref=${branch}") || return 1
+    response=$(fetch_github_api "repos/NVIDIA/cudf/contents/VERSION?ref=${branch}") || return 1
     echo "$response" | jq -r '.content' | base64 -d | grep -oP '^[0-9]+\.[0-9]+' || {
       echo "Error: Failed to parse VERSION file from branch $branch" >&2
       return 1
@@ -217,11 +218,11 @@ update_dependency() {
 
 if [[ $MODE == "--pr" ]]; then
   echo "Fetching cuDF PR #${ARG}..."
-  PR_INFO=$(fetch_github_api "repos/rapidsai/cudf/pulls/${ARG}") || exit 1
+  PR_INFO=$(fetch_github_api "repos/NVIDIA/cudf/pulls/${ARG}") || exit 1
   SHA=$(echo "$PR_INFO" | jq -r '.head.sha')
   BASE=$(echo "$PR_INFO" | jq -r '.base.ref')
   VERSION=$(get_version "$BASE") || exit 1
-  DATE=$(fetch_github_api "repos/rapidsai/cudf/commits/${SHA}" | jq -r '.commit.committer.date[:10]') || exit 1
+  DATE=$(fetch_github_api "repos/NVIDIA/cudf/commits/${SHA}" | jq -r '.commit.committer.date[:10]') || exit 1
 
   echo "  Base: $BASE (version $VERSION)"
   echo "  Commit: ${SHA:0:7} from $DATE"
@@ -235,11 +236,11 @@ if [[ $MODE == "--pr" ]]; then
 
 elif [[ $MODE == "--commit" ]]; then
   echo "Fetching cuDF commit ${ARG:0:7}..."
-  COMMIT_INFO=$(fetch_github_api "repos/rapidsai/cudf/commits/${ARG}") || exit 1
+  COMMIT_INFO=$(fetch_github_api "repos/NVIDIA/cudf/commits/${ARG}") || exit 1
   SHA=$(echo "$COMMIT_INFO" | jq -r '.sha')
   DATE=$(echo "$COMMIT_INFO" | jq -r '.commit.committer.date[:10]')
   TIMESTAMP=$(echo "$COMMIT_INFO" | jq -r '.commit.committer.date')
-  VERSION=$(fetch_github_api "repos/rapidsai/cudf/contents/VERSION?ref=${SHA}" | jq -r '.content' | base64 -d | grep -oP '^[0-9]+\.[0-9]+') || exit 1
+  VERSION=$(fetch_github_api "repos/NVIDIA/cudf/contents/VERSION?ref=${SHA}" | jq -r '.content' | base64 -d | grep -oP '^[0-9]+\.[0-9]+') || exit 1
 
   echo "  Commit: ${SHA:0:7} from $DATE"
   echo "  Version: $VERSION"
