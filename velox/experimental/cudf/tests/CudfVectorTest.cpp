@@ -25,11 +25,11 @@
 #include <cudf/null_mask.hpp>
 #include <cudf/utilities/error.hpp>
 
-#include <rmm/device_buffer.hpp>
 #include <rmm/mr/cuda_async_memory_resource.hpp>
 #include <rmm/mr/per_device_resource.hpp>
 #include <rmm/resource_ref.hpp>
 
+#include <cuda/buffer>
 #include <cuda/memory_resource>
 #include <cuda/stream_ref>
 #include <cuda_runtime_api.h>
@@ -137,7 +137,7 @@ std::unique_ptr<cudf::table> makeTable(
     cuda::stream_ref stream,
     rmm::device_async_resource_ref mr) {
   std::array<int32_t, 4> values{{1, 2, 3, 4}};
-  rmm::device_buffer data(values.size() * sizeof(int32_t), stream, mr);
+  cuda::device_buffer<int32_t> data(stream, mr, values.size(), cuda::no_init);
   CUDF_CUDA_TRY(cudaMemcpyAsync(
       data.data(),
       values.data(),

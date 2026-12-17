@@ -30,6 +30,8 @@
 #include <cudf/scalar/scalar_factories.hpp>
 #include <cudf/transform.hpp>
 
+#include <cuda/buffer>
+
 #include <algorithm>
 #include <numeric>
 
@@ -212,7 +214,8 @@ std::unique_ptr<cudf::column> maskToValidityColumn(
   return std::make_unique<cudf::column>(
       cudf::data_type{cudf::type_id::BOOL8},
       mask.size(),
-      rmm::device_buffer{static_cast<std::size_t>(mask.size()), stream, mr},
+      cuda::device_buffer<bool>(
+          stream, mr, static_cast<std::size_t>(mask.size()), cuda::no_init),
       std::move(*validity),
       nullCount);
 }

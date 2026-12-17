@@ -48,9 +48,9 @@
 #include <cudf/stream_compaction.hpp>
 #include <cudf/unary.hpp>
 
-#include <rmm/device_uvector.hpp>
 #include <rmm/exec_policy.hpp>
 
+#include <cuda/buffer>
 #include <cuda/stream>
 #include <nvtx3/nvtx3.hpp>
 
@@ -185,7 +185,7 @@ void CudfHashJoinBuild::buildAndPublish(std::vector<CudfVectorPtr> inputs) {
                               tbls[i]->view().select(buildKeyIndices),
                               cudf::null_equality::UNEQUAL,
                               stream,
-                              get_temp_mr())
+                              tempMrs())
                         : nullptr);
     if (buildHashJoin) {
       VELOX_CHECK_NOT_NULL(hashObjects.back());
@@ -969,7 +969,7 @@ CudfHashJoinProbe::leftSemiFilterJoin(
 
   for (auto i = 0; i < rightTables.size(); i++) {
     auto rightTableView = rightTables[i]->view();
-    std::unique_ptr<rmm::device_uvector<cudf::size_type>> leftJoinIndices;
+    std::unique_ptr<cuda::device_buffer<cudf::size_type>> leftJoinIndices;
 
     if (joinNode_->filter()) {
       auto extendedRightView = extendedBuildTable(i, rightTableView);
@@ -987,7 +987,7 @@ CudfHashJoinProbe::leftSemiFilterJoin(
           rightTableView.select(rightKeyIndices_),
           cudf::null_equality::UNEQUAL,
           stream,
-          get_temp_mr());
+          tempMrs());
       leftJoinIndices = filter_join.semi_join(
           leftTableView.select(leftKeyIndices_), stream, tempMrs());
     }
@@ -1159,7 +1159,7 @@ CudfHashJoinProbe::leftSemiProjectJoin(
     auto rightIndicesCol = CudfJoinIndices::view(*rightJoinIndices);
 
     cudf::column_view matchedProbeIndices;
-    std::unique_ptr<rmm::device_uvector<cudf::size_type>> filteredLeftIndices;
+    std::unique_ptr<cuda::device_buffer<cudf::size_type>> filteredLeftIndices;
 
     if (joinNode_->filter()) {
       // Step 2: Apply filter to the join pairs. INNER_JOIN mode keeps only
@@ -1436,7 +1436,7 @@ CudfHashJoinProbe::rightSemiFilterJoin(
       1,
       "Multiple right tables not yet supported for rightSemiFilterJoin");
 
-  std::unique_ptr<rmm::device_uvector<cudf::size_type>> rightJoinIndices;
+  std::unique_ptr<cuda::device_buffer<cudf::size_type>> rightJoinIndices;
   if (joinNode_->filter()) {
     std::vector<ColumnOrView> probePrecomputed;
     auto extendedProbeView =
@@ -1456,7 +1456,7 @@ CudfHashJoinProbe::rightSemiFilterJoin(
         leftTableView.select(leftKeyIndices_),
         cudf::null_equality::UNEQUAL,
         stream,
-        get_temp_mr());
+        tempMrs());
     rightJoinIndices = filter_join.semi_join(
         rightTableView.select(rightKeyIndices_), stream, tempMrs());
   }
@@ -1507,7 +1507,7 @@ std::vector<CudfHashJoinProbe::JoinOutput> CudfHashJoinProbe::antiJoin(
     }
   }
 
-  std::unique_ptr<rmm::device_uvector<cudf::size_type>> leftJoinIndices;
+  std::unique_ptr<cuda::device_buffer<cudf::size_type>> leftJoinIndices;
   if (joinNode_->filter()) {
     std::vector<ColumnOrView> leftPrecomputed;
     auto extendedLeftView =
@@ -1527,14 +1527,14 @@ std::vector<CudfHashJoinProbe::JoinOutput> CudfHashJoinProbe::antiJoin(
         cudf::has_nulls(rightTableView.select(rightKeyIndices_));
     if (joinNode_->isNullAware() and rightTableHasNulls) {
       // empty result
-      leftJoinIndices = std::make_unique<rmm::device_uvector<cudf::size_type>>(
-          0, stream, get_temp_mr());
+      leftJoinIndices = std::make_unique<cuda::device_buffer<cudf::size_type>>(
+          stream, get_temp_mr());
     } else {
       cudf::filtered_join filter_join(
           rightTableView.select(rightKeyIndices_),
           cudf::null_equality::UNEQUAL,
           stream,
-          get_temp_mr());
+          tempMrs());
       leftJoinIndices = filter_join.anti_join(
           leftTableView.select(leftKeyIndices_), stream, tempMrs());
     }

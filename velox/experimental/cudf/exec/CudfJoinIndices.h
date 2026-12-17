@@ -22,9 +22,9 @@
 #include <cudf/table/table_view.hpp>
 #include <cudf/types.hpp>
 
-#include <rmm/device_uvector.hpp>
 #include <rmm/resource_ref.hpp>
 
+#include <cuda/buffer>
 #include <cuda/stream>
 
 #include <memory>
@@ -56,14 +56,14 @@ class CudfJoinIndices {
 
   /// Returns a non-owning INT32 column view of join indices.
   static cudf::column_view view(
-      const rmm::device_uvector<cudf::size_type>& indices);
+      const cuda::device_buffer<cudf::size_type>& indices);
 
   /// Keeps the (leftIndices[i], rightIndices[i]) pairs for which predicate is
   /// true on rows of left and right (cudf::filter_join_indices with
   /// INNER_JOIN). Returned index buffers are allocated from get_temp_mr().
   static std::pair<
-      std::unique_ptr<rmm::device_uvector<cudf::size_type>>,
-      std::unique_ptr<rmm::device_uvector<cudf::size_type>>>
+      std::unique_ptr<cuda::device_buffer<cudf::size_type>>,
+      std::unique_ptr<cuda::device_buffer<cudf::size_type>>>
   filter(
       cudf::table_view left,
       cudf::table_view right,

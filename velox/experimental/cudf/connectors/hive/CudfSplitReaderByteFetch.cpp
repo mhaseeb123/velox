@@ -36,7 +36,7 @@ void ByteRangeFetch::wait() {
 
 std::pair<
     std::vector<std::unique_ptr<cudf::io::datasource::buffer>>,
-    std::vector<cudf::host_span<const uint8_t>>>
+    std::vector<std::span<const uint8_t>>>
 fetchPageIndexes(
     const std::shared_ptr<cudf::io::datasource>& dataSource,
     cudf::host_span<const cudf::io::text::byte_range_info>
@@ -46,15 +46,14 @@ fetchPageIndexes(
   auto buffers = cudf::io::parquet::fetch_page_indexes_to_host(
       dataSources, std::span{pageIndexByteRanges});
 
-  std::vector<cudf::host_span<const uint8_t>> spans;
+  std::vector<std::span<const uint8_t>> spans;
   spans.reserve(buffers.size());
   std::transform(
       buffers.begin(),
       buffers.end(),
       std::back_inserter(spans),
       [](const auto& buffer) {
-        return buffer->size() == 0 ? cudf::host_span<const uint8_t>{}
-                                   : cudf::host_span<const uint8_t>{*buffer};
+        return std::span<const uint8_t>{buffer->data(), buffer->size()};
       });
 
   return {std::move(buffers), std::move(spans)};

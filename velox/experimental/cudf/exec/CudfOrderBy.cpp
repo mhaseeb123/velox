@@ -115,7 +115,7 @@ bool isSorted(
     const std::vector<cudf::null_order>& nullOrder,
     cuda::stream_ref stream) {
   if (!cudf::has_nested_columns(keys)) {
-    return cudf::is_sorted(keys, columnOrder, nullOrder, stream);
+    return cudf::is_sorted(keys, columnOrder, nullOrder, stream, tempMrs());
   }
 
   // TODO: Remove the row index once cudf::is_sorted accepts equal adjacent
@@ -131,7 +131,11 @@ bool isSorted(
   auto tieBreakNullOrder = nullOrder;
   tieBreakNullOrder.push_back(cudf::null_order::AFTER);
   return cudf::is_sorted(
-      cudf::table_view{columns}, tieBreakOrder, tieBreakNullOrder, stream);
+      cudf::table_view{columns},
+      tieBreakOrder,
+      tieBreakNullOrder,
+      stream,
+      tempMrs());
 }
 
 // Returns true if 'column' is, or holds at any depth, a list of structs.
@@ -246,7 +250,7 @@ std::unique_ptr<cudf::table> CudfOrderBy::mergeSortedRuns(
   }
   keyColumns.push_back(rowIndex->view());
   const auto runs =
-      cudf::split(cudf::table_view{keyColumns}, splitPoints, stream);
+      cudf::split(cudf::table_view{keyColumns}, splitPoints, stream, tempMrs());
   std::vector<cudf::size_type> keyIndices(sortKeys_.size());
   std::iota(keyIndices.begin(), keyIndices.end(), 0);
 

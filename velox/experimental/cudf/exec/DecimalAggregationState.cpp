@@ -27,6 +27,8 @@
 #include <cudf/strings/strings_column_view.hpp>
 #include <cudf/strings/utilities.hpp>
 
+#include <cuda/buffer>
+
 #include <limits>
 
 namespace facebook::velox::cudf_velox {
@@ -221,8 +223,11 @@ std::unique_ptr<cudf::column> serializeDecimalSumState(
       withTempMr(mr));
   auto offsetsView = offsetsCol->mutable_view();
 
-  rmm::device_buffer charsBuf(
-      static_cast<size_t>(numRows) * detail::kDecimalSumStateSize, stream, mr);
+  cuda::device_buffer<char> charsBuf(
+      stream,
+      mr,
+      static_cast<size_t>(numRows) * detail::kDecimalSumStateSize,
+      cuda::no_init);
 
   auto charsPtr = reinterpret_cast<uint8_t*>(charsBuf.data());
   detail::fillOffsetsForDecimalSumState(

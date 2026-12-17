@@ -126,7 +126,10 @@ RowVectorPtr CudfMarkDistinct::doGetOutput() {
         stream,
         cudf::memory_resources{tempMr, tempMr});
     seenFilter_ = std::make_unique<cudf::filtered_join>(
-        seenKeys_->view(), cudf::null_equality::EQUAL, stream, tempMr);
+        seenKeys_->view(),
+        cudf::null_equality::EQUAL,
+        stream,
+        cudf::memory_resources{tempMr, tempMr});
     seenStateStream_ = stream;
 
   } else {
@@ -170,12 +173,12 @@ RowVectorPtr CudfMarkDistinct::doGetOutput() {
         [&]() -> std::pair<
                   std::unique_ptr<cudf::table>,
                   std::unique_ptr<cudf::table>> {
-          if (newKeyLocalIndices->is_empty()) {
+          if (newKeyLocalIndices->empty()) {
             return {nullptr, nullptr};
           }
 
           // Map local indices back to original batch row indices via gather.
-          // Wrap device_uvector as column_view (same pattern as CudfHashJoin).
+          // Wrap device_buffer as column_view (same pattern as CudfHashJoin).
           auto localSpan =
               cudf::device_span<cudf::size_type const>{*newKeyLocalIndices};
           auto localCol = cudf::column_view{localSpan};
@@ -222,7 +225,10 @@ RowVectorPtr CudfMarkDistinct::doGetOutput() {
 
     if (updatedSeenKeys) {
       auto updatedSeenFilter = std::make_unique<cudf::filtered_join>(
-          updatedSeenKeys->view(), cudf::null_equality::EQUAL, stream, tempMr);
+          updatedSeenKeys->view(),
+          cudf::null_equality::EQUAL,
+          stream,
+          cudf::memory_resources{tempMr, tempMr});
       seenFilter_ = std::move(updatedSeenFilter);
       seenKeys_ = std::move(updatedSeenKeys);
       seenStateStream_ = stream;

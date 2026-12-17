@@ -55,13 +55,13 @@ std::unique_ptr<cudf::column> CudfJoinIndices::fromMask(
 }
 
 cudf::column_view CudfJoinIndices::view(
-    const rmm::device_uvector<cudf::size_type>& indices) {
+    const cuda::device_buffer<cudf::size_type>& indices) {
   return cudf::column_view{cudf::device_span<cudf::size_type const>{indices}};
 }
 
 std::pair<
-    std::unique_ptr<rmm::device_uvector<cudf::size_type>>,
-    std::unique_ptr<rmm::device_uvector<cudf::size_type>>>
+    std::unique_ptr<cuda::device_buffer<cudf::size_type>>,
+    std::unique_ptr<cuda::device_buffer<cudf::size_type>>>
 CudfJoinIndices::filter(
     cudf::table_view left,
     cudf::table_view right,

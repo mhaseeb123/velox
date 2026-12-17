@@ -25,6 +25,8 @@
 #include <cudf/table/table.hpp>
 #include <cudf/types.hpp>
 
+#include <cuda/buffer>
+
 #include <memory>
 #include <optional>
 #include <vector>
@@ -88,7 +90,7 @@ class CudfRowNumber : public CudfOperatorBase {
   // built on; they wait for 'stream' before the old state is freed.
   void updatePartitionState(
       std::unique_ptr<cudf::table> groups,
-      std::unique_ptr<rmm::device_uvector<cudf::size_type>> groupStateIndices,
+      std::unique_ptr<cuda::device_buffer<cudf::size_type>> groupStateIndices,
       const std::vector<cuda::stream_ref>& stateStreams,
       cuda::stream_ref stream);
 

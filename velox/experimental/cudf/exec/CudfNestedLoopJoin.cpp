@@ -531,8 +531,8 @@ std::unique_ptr<cudf::table> CudfNestedLoopJoinProbe::joinWithBuildBatch(
 
     // Owning storage for whichever path below produces the index pairs;
     // leftIndicesView/rightIndicesView alias into one of these two.
-    std::unique_ptr<rmm::device_uvector<cudf::size_type>> leftIndicesBuffer;
-    std::unique_ptr<rmm::device_uvector<cudf::size_type>> rightIndicesBuffer;
+    std::unique_ptr<cuda::device_buffer<cudf::size_type>> leftIndicesBuffer;
+    std::unique_ptr<cuda::device_buffer<cudf::size_type>> rightIndicesBuffer;
     std::unique_ptr<cudf::column> leftIndicesColumn;
     std::unique_ptr<cudf::column> rightIndicesColumn;
     cudf::column_view leftIndicesView;
@@ -765,7 +765,7 @@ RowVectorPtr CudfNestedLoopJoinProbe::doGetOutput() {
       // Filtered: compute matched probe indices against the single build table.
       // Owning storage for whichever path below produces the matched probe
       // indices; matchedIndicesView aliases into one of these two.
-      std::unique_ptr<rmm::device_uvector<cudf::size_type>>
+      std::unique_ptr<cuda::device_buffer<cudf::size_type>>
           matchedIndicesBuffer;
       std::unique_ptr<cudf::column> matchedIndicesColumn;
       cudf::size_type matchedIndicesSize = 0;
