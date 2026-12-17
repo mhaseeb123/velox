@@ -159,11 +159,6 @@ class Communicator {
   // Invoked when a client connects to the listener.
   void listenerCallback(ucp_conn_request_h conn_request);
 
-  // Wrapper to map the C-style callback to the listener method.
-  static void cStyleListenerCallback(
-      ucp_conn_request_h conn_request,
-      void* arg);
-
   static std::once_flag onceFlag; // Flag for thread-safe initialization
   static std::shared_ptr<Communicator> instancePtr_;
 
