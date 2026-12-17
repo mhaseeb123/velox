@@ -49,7 +49,6 @@ CMAKE_DIR="$SCRIPT_DIR/../CMake/resolve_dependency_modules"
 CMAKE_FILE="$CMAKE_DIR/cudf.cmake"
 RAPIDS_CMAKE_FILE="$CMAKE_DIR/rapids-cmake-source.cmake"
 CUVS_CMAKE_FILE="$CMAKE_DIR/cuvs.cmake"
-UCX_SETUP_SCRIPT="$SCRIPT_DIR/setup-centos-adapters.sh"
 
 # Dependencies pinned alongside cudf, in update order. cuVS and RAFT are only
 # used by the FAISS GPU build but must compile against cuDF's CCCL and cuco.
@@ -175,19 +174,6 @@ get_ucxx_branch() {
   fi
 }
 
-# Warns when UCXX requires a newer UCX than the one installed in the CI image.
-check_ucx_version() {
-  local ucxx_ref=$1
-  local installed required response
-  installed=$(grep -oP 'VELOX_UCX_VERSION=\$\{UCX_VERSION:-"\K[0-9.]+' "$UCX_SETUP_SCRIPT") || return 0
-  response=$(fetch_github_api "repos/rapidsai/ucxx/contents/dependencies.yaml?ref=${ucxx_ref}") || return 0
-  required=$(echo "$response" | jq -r '.content' | base64 -d | grep -oP 'ucx>=\K[0-9.]+' | sort -V | tail -1) || return 0
-  if [[ -n $required ]] && [[ $(printf '%s\n' "$required" "$installed" | sort -V | head -1) != "$required" ]]; then
-    echo "Warning: ucxx ${ucxx_ref:0:7} requires UCX >= ${required}, but $UCX_SETUP_SCRIPT installs ${installed}." >&2
-    echo
-  fi
-}
-
 update_dependency() {
   local var=$1 commit=$2 date=$3 checksum=$4 version=$5 source_ref=${6:-}
   local target_file="$CMAKE_FILE"
@@ -280,8 +266,6 @@ elif [[ $MODE == "--commit" ]]; then
   echo "  SHA256: ${CHECKSUMS[cudf]}"
   echo
 
-  check_ucx_version "${COMMITS[ucxx]}"
-
   echo "Updating $CMAKE_FILE, $RAPIDS_CMAKE_FILE and $CUVS_CMAKE_FILE..."
   for dep in "${DEPS[@]}" cudf; do
     update_dependency "$dep" "${COMMITS[$dep]}" "${DATES[$dep]}" "${CHECKSUMS[$dep]}" "${VERSIONS[$dep]}" "${SOURCE_REFS[$dep]}"
@@ -325,8 +309,6 @@ elif [[ $MODE == "--branch" ]]; then
     fi
     echo
   done
-
-  check_ucx_version "${COMMITS[ucxx]}"
 
   echo "Updating $CMAKE_FILE, $RAPIDS_CMAKE_FILE and $CUVS_CMAKE_FILE..."
   for dep in "${DEPS[@]}" cudf; do
