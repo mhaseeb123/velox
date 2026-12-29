@@ -30,6 +30,7 @@
 #include <rmm/mr/per_device_resource.hpp>
 
 #include <cuda/buffer>
+#include <cuda/memory_resource>
 #include <cuda_runtime_api.h>
 
 #include <gtest/gtest.h>
@@ -63,7 +64,7 @@ cudf::size_type countNulls(const std::vector<bool>& valid) {
 cuda::device_buffer<cudf::bitmask_type> makeNullMask(
     const std::vector<bool>& valid,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto size = checkedSize(valid);
   auto nullMask = cudf::create_null_mask(
       size, cudf::mask_state::ALL_NULL, stream, cudf::memory_resources{mr, mr});
@@ -85,7 +86,7 @@ cuda::device_buffer<cudf::bitmask_type> makeNullMask(
 std::unique_ptr<cudf::column> makeNullableIntColumn(
     const std::vector<bool>& valid,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto size = checkedSize(valid);
   return std::make_unique<cudf::column>(
       cudf::data_type{cudf::type_id::INT32},
@@ -132,7 +133,7 @@ void assertValidity(
 class NullMaskTest : public ::testing::Test {
  protected:
   cuda::stream_ref stream_{cudf::get_default_stream()};
-  rmm::device_async_resource_ref mr_{cudf::get_current_device_resource_ref()};
+  cuda::mr::device_resource_ref mr_{cudf::get_current_device_resource_ref()};
 };
 
 TEST_F(NullMaskTest, sourceWithoutNullsLeavesResultUnchanged) {

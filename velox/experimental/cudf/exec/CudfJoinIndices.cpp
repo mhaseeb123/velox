@@ -24,12 +24,14 @@
 #include <cudf/table/table.hpp>
 #include <cudf/utilities/span.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 std::unique_ptr<cudf::column> CudfJoinIndices::sequence(
     cudf::size_type numRows,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   return cudf::sequence(
       numRows,
       cudf::numeric_scalar<cudf::size_type>(0, true, stream, tempMrs()),
@@ -42,7 +44,7 @@ std::unique_ptr<cudf::column> CudfJoinIndices::fromMask(
     cudf::column_view mask,
     MaskType maskType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto seq = sequence(mask.size(), stream, get_temp_mr());
 
   auto indicesTable = maskType == MaskType::kTrue

@@ -49,6 +49,7 @@
 #include <cudf/utilities/span.hpp>
 #include <cudf/utilities/traits.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda_runtime.h>
 #include <nvtx3/nvtx3.hpp>
 
@@ -128,7 +129,7 @@ std::unique_ptr<cudf::column> castDecimalColumns(
     std::unique_ptr<cudf::column> col,
     const TypePtr& veloxType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // Decimal type (base case)
   if (veloxType->isDecimal()) {
     auto const targetType = veloxToCudfDataType(veloxType);
@@ -180,7 +181,7 @@ std::unique_ptr<cudf::column> castTimestampColumns(
     std::unique_ptr<cudf::column> column,
     cudf::data_type target,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   if (cudf::is_timestamp(column->type()) &&
       column->type().id() != cudf::type_id::TIMESTAMP_DAYS) {
     if (column->type() != target) {
@@ -204,7 +205,7 @@ std::unique_ptr<cudf::table> castDecimalColumnsToVeloxTypes(
     std::span<const TypePtr> columnTypes,
     size_t numPrependedColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   VELOX_CHECK_EQ(
       numPrependedColumns + columnTypes.size(),
       table->view().num_columns(),
@@ -562,7 +563,7 @@ void CudfSplitReader::startColumnChunkFetch() {
 }
 
 void CudfSplitReader::setupChunkingForCurrentPass(
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // No-op when the fetch was already started while preparing the split.
   startColumnChunkFetch();
 
@@ -818,7 +819,7 @@ void CudfSplitReader::setupReaderOptions() {
   }
 }
 
-rmm::device_async_resource_ref CudfSplitReader::determineCudfMemoryResource()
+cuda::mr::device_resource_ref CudfSplitReader::determineCudfMemoryResource()
     const {
   return get_output_mr();
 }

@@ -31,6 +31,8 @@
 
 #include <rmm/mr/per_device_resource.hpp>
 
+#include <cuda/memory_resource>
+
 #include <gtest/gtest.h>
 
 #include <array>
@@ -182,7 +184,7 @@ std::vector<IndexType> expandRuns(
 std::unique_ptr<cudf::column> makeDeletionColumn(
     cudf::size_type numRows,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto falseScalar = cudf::numeric_scalar<bool>(false, true, stream, mr);
   return cudf::make_column_from_scalar(falseScalar, numRows, stream, mr);
 }
@@ -193,7 +195,7 @@ void applyDeletes(
     uint64_t startRow,
     cudf::size_type numRows,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto rowIndex = cudf::make_numeric_column(
       cudf::data_type{cudf::type_id::UINT64},
       numRows,
@@ -208,7 +210,7 @@ void applyDeletes(
 std::unique_ptr<cudf::column> makeRowIndexColumn(
     const std::vector<uint64_t>& rowIndexHost,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto rowIndex = cudf::make_numeric_column(
       cudf::data_type{cudf::type_id::UINT64},
       static_cast<cudf::size_type>(rowIndexHost.size()),

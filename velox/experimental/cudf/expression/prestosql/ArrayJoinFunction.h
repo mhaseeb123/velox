@@ -18,6 +18,8 @@
 
 #include "velox/experimental/cudf/expression/ExpressionEvaluator.h"
 
+#include <cuda/memory_resource>
+
 #include <string>
 
 namespace facebook::velox::cudf_velox::prestosql {
@@ -40,7 +42,7 @@ class ArrayJoinFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override;
+      cuda::mr::device_resource_ref mr) const override;
 
  private:
   // Placed between consecutive non-null elements.

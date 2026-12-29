@@ -19,9 +19,9 @@
 #include <cudf/types.hpp>
 
 #include <rmm/device_buffer.hpp>
-#include <rmm/resource_ref.hpp>
 
 #include <cuda/buffer>
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <cstddef>
@@ -47,7 +47,7 @@ void reduceDecimal64SumCount(
     cudf::mutable_column_view sum,
     cudf::mutable_column_view count,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /**
  * Writes strings-style prefix offsets: offset[i] == i * kDecimalSumStateSize.
@@ -140,6 +140,6 @@ buildStateValidityMask(
     const cudf::column_view& sumCol,
     const cudf::column_view& countCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 } // namespace facebook::velox::cudf_velox::detail

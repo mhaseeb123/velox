@@ -29,6 +29,7 @@
 #include <cudf/types.hpp>
 #include <cudf/utilities/error.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <arrow/c/bridge.h>
@@ -140,7 +141,7 @@ std::unique_ptr<cudf::table> toCudfTable(
     const facebook::velox::RowVectorPtr& veloxTable,
     facebook::velox::memory::MemoryPool* pool,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr,
+    cuda::mr::device_resource_ref mr,
     std::optional<std::string> timestampTimeZone) {
   TimestampUnit unit;
   switch (CudfConfig::getInstance().timestampUnit) {
@@ -258,7 +259,7 @@ RowVectorPtr toVeloxColumn(
     const std::vector<cudf::column_metadata>& metadata,
     const RowTypePtr* outputType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // To avoid ownership issues, we make copies of the Arrow objects
   // returned from cuDF as unique_ptrs, then mark the originals as
   // released so their destructors don't try to free the resources.
@@ -351,7 +352,7 @@ facebook::velox::RowVectorPtr toVeloxColumn(
     facebook::velox::memory::MemoryPool* pool,
     std::string namePrefix,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto metadata = getMetadata(table.begin(), table.end(), namePrefix);
   return toVeloxColumn(table, pool, metadata, nullptr, stream, mr);
 }
@@ -362,7 +363,7 @@ facebook::velox::RowVectorPtr toVeloxColumn(
     const facebook::velox::RowTypePtr& outputType,
     std::string namePrefix,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto metadata = getMetadata(table.begin(), table.end(), namePrefix);
   return toVeloxColumn(table, pool, metadata, &outputType, stream, mr);
 }
@@ -373,7 +374,7 @@ RowVectorPtr toVeloxColumn(
     memory::MemoryPool* pool,
     const TypePtr& type,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // Recursively generate metadata using Velox type names for all columns.
   // This assumes 'type' is a RowType and its children match the cudf table
   // columns.

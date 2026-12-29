@@ -22,8 +22,8 @@
 #include <cudf/utilities/span.hpp>
 
 #include <rmm/device_buffer.hpp>
-#include <rmm/resource_ref.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <cstddef>
@@ -49,7 +49,7 @@ void applyBitmapToMask(
     cudf::column_view const& rowIndex,
     cudf::mutable_column_view const& deleteMask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr);
+    cuda::mr::device_resource_ref temp_mr);
 
 /// Counts the number of deleted rows (set to `true`) in the supplied deletion
 /// mask.
@@ -60,7 +60,7 @@ void applyBitmapToMask(
 cudf::size_type countDeletedRows(
     cudf::column_view const& deleteMask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr);
+    cuda::mr::device_resource_ref temp_mr);
 
 /// Scatters deletes to the deletion mask at positions indicated by `indices`
 /// (anti-join semantics).
@@ -72,7 +72,7 @@ void scatterDeletesToMask(
     cudf::mutable_column_view const& deleteMask,
     cudf::device_span<const cudf::size_type> indices,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr);
+    cuda::mr::device_resource_ref temp_mr);
 
 /// Scatters only the 32-bit DV matches to the output deletion mask whose
 /// original row index fits in a 32-bit bitmap. Existing deletion mask values
@@ -87,7 +87,7 @@ void scatter32BitDVMatchesToMask(
     cudf::column_view const& dvMatches,
     cudf::mutable_column_view const& deleteMask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr);
+    cuda::mr::device_resource_ref temp_mr);
 
 /// Fills a sequence of row indices into a column.
 /// @param rowIndices Mutable view of row indices column
@@ -101,6 +101,6 @@ void fillSequence(
     ValueType startRow,
     int64_t numRows,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr);
+    cuda::mr::device_resource_ref temp_mr);
 
 } // namespace facebook::velox::cudf_velox::connector::hive::iceberg

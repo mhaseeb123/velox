@@ -22,6 +22,7 @@
 #include <cudf/strings/strings_column_view.hpp>
 #include <cudf/utilities/memory_resource.hpp>
 #include <cuda/buffer>
+#include <cuda/memory_resource>
 
 using namespace facebook::velox;
 using namespace facebook::velox::exec;
@@ -196,7 +197,7 @@ template <typename T>
 std::unique_ptr<cudf::column> make_numeric_column_from_vector(
     const std::vector<T>& host_values,
     cuda::stream_ref stream = cudf::get_default_stream(),
-    rmm::device_async_resource_ref mr =
+    cuda::mr::device_resource_ref mr =
         cudf::get_current_device_resource_ref()) {
   size_t num_rows = host_values.size();
 
@@ -228,7 +229,7 @@ std::unique_ptr<cudf::column> make_numeric_column_from_vector(
 cuda::device_buffer<char> make_chars_buffer_from_host(
     const std::vector<std::string>& host_strings,
     cuda::stream_ref stream = cudf::get_default_stream(),
-    rmm::device_async_resource_ref mr =
+    cuda::mr::device_resource_ref mr =
         cudf::get_current_device_resource_ref()) {
   // Compute total bytes needed
   size_t total_bytes = 0;

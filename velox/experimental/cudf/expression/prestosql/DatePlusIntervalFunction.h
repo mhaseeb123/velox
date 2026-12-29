@@ -19,6 +19,8 @@
 
 #include <cudf/scalar/scalar.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox::prestosql {
 
 /// plus(DATE, INTERVAL DAY TO SECOND) -> DATE.
@@ -33,7 +35,7 @@ class DatePlusIntervalFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override;
+      cuda::mr::device_resource_ref mr) const override;
 
  private:
   /// Pre-computed duration scalar for constant interval inputs.

@@ -33,6 +33,8 @@
 #include "velox/functions/prestosql/types/TimestampWithTimeZoneType.h"
 #include "velox/type/Type.h"
 
+#include <cuda/memory_resource>
+
 #include <folly/ScopeGuard.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -59,7 +61,7 @@ class SessionConfigFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>&,
       cuda::stream_ref,
-      rmm::device_async_resource_ref) const override {
+      cuda::mr::device_resource_ref) const override {
     VELOX_UNREACHABLE("SessionConfigFunction is only used for construction");
   }
 

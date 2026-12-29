@@ -19,6 +19,8 @@
 
 #include <cudf/lists/filling.hpp>
 
+#include <cuda/memory_resource>
+
 #include <utility>
 
 namespace facebook::velox::cudf_velox {
@@ -87,7 +89,7 @@ bool CudfAssignUniqueId::isFinished() {
 std::unique_ptr<cudf::column> CudfAssignUniqueId::generateIdColumn(
     vector_size_t size,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   std::vector<int64_t> starts, sizes;
   starts.reserve(size / kRowIdsPerRequest + 1);
   sizes.reserve(size / kRowIdsPerRequest + 1);

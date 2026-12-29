@@ -24,6 +24,8 @@
 
 #include <cudf/unary.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 void validateIntermediateColumnType(cudf::column_view const& column) {
@@ -65,7 +67,7 @@ std::unique_ptr<cudf::column> serializeDecimalPartialOrIntermediateState(
     std::unique_ptr<cudf::column> sum,
     std::unique_ptr<cudf::column> count,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   count = castCountColumnToInt64(std::move(count), stream);
   return serializeDecimalSumState(sum->view(), count->view(), stream, mr);
 }
@@ -75,7 +77,7 @@ std::unique_ptr<cudf::column> finalizeDecimalAverage(
     std::unique_ptr<cudf::column> count,
     const TypePtr& resultType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   count = castCountColumnToInt64(std::move(count), stream);
   auto avgCol = computeDecimalAverage(sum->view(), count->view(), stream, mr);
   auto const cudfOutType = veloxToCudfDataType(resultType);

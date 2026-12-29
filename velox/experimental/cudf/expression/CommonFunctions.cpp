@@ -22,6 +22,8 @@
 
 #include <cudf/unary.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 IsNullFunction::IsNullFunction(const core::TypedExprPtr& expr) {
@@ -31,7 +33,7 @@ IsNullFunction::IsNullFunction(const core::TypedExprPtr& expr) {
 ColumnOrView IsNullFunction::eval(
     std::vector<ColumnOrView>& inputColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   VELOX_CHECK_EQ(inputColumns.size(), 1, "is_null expects 1 input");
   return cudf::is_null(asView(inputColumns[0]), stream, mr);
 }

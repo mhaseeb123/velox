@@ -26,6 +26,8 @@
 #include "velox/connectors/hive/iceberg/IcebergSplit.h"
 #include "velox/connectors/hive/iceberg/PositionalDeleteFileReader.h"
 
+#include <cuda/memory_resource>
+
 #include <list>
 #include <optional>
 #include <string>
@@ -80,7 +82,7 @@ class CudfIcebergSplitReader : public CudfSplitReader {
   cudf::ast::expression const* pushdownFilter() const override;
 
   // Override to determine the memory resource to construct cuDF reader.
-  rmm::device_async_resource_ref determineCudfMemoryResource() const override;
+  cuda::mr::device_resource_ref determineCudfMemoryResource() const override;
 
   // Override to apply Iceberg deletes after reading a cudf table chunk.
   std::optional<TableChunk> readNextChunk() override;
@@ -194,7 +196,7 @@ class CudfIcebergSplitReader : public CudfSplitReader {
   // columns (injected-only). `nullopt` means use `table->num_rows()`.
   std::unique_ptr<cudf::table> buildOutputTable(
       std::unique_ptr<cudf::table>&& table,
-      rmm::device_async_resource_ref mr,
+      cuda::mr::device_resource_ref mr,
       std::optional<cudf::size_type> rowCountOverride) const;
 
   // Describes a column that must be injected after reading because it is

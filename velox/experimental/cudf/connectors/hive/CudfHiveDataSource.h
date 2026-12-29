@@ -34,6 +34,8 @@
 
 #include <cudf/ast/expressions.hpp>
 
+#include <cuda/memory_resource>
+
 #include <mutex>
 #include <optional>
 #include <string>
@@ -227,7 +229,7 @@ class CudfHiveDataSource : public DataSource, public NvtxHelper {
   std::vector<std::unique_ptr<cudf::column>> makePartitionKeyColumns(
       cudf::size_type numRows,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const;
+      cuda::mr::device_resource_ref mr) const;
 
   // Returns whether TIMESTAMP partition values are read as local time.
   bool readTimestampPartitionValueAsLocalTime() const;

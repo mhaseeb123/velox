@@ -21,6 +21,8 @@
 #include <cudf/scalar/scalar.hpp>
 #include <cudf/types.hpp>
 
+#include <cuda/memory_resource>
+
 #include <array>
 #include <memory>
 
@@ -45,7 +47,7 @@ class FromUnixtimeFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override;
+      cuda::mr::device_resource_ref mr) const override;
 
  private:
   // The configured cuDF timestamp type of the result.
@@ -68,7 +70,7 @@ class ToUnixtimeFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override;
+      cuda::mr::device_resource_ref mr) const override;
 
  private:
   // Ticks of one second for each cuDF timestamp unit a column can carry,

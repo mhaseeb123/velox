@@ -24,6 +24,8 @@
 #include <cudf/hashing.hpp>
 #include <cudf/table/table.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox::sparksql {
 namespace {
 
@@ -96,7 +98,7 @@ HashFunction::HashFunction(
 ColumnOrView HashFunction::eval(
     std::vector<ColumnOrView>& inputColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   VELOX_CHECK(!inputColumns.empty());
   auto inputTableView = convertToTableView(inputColumns);
   return cudf::hashing::spark_murmurhash3_x86_32(

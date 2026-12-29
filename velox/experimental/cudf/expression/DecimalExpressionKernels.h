@@ -21,6 +21,7 @@
 #include <cudf/scalar/scalar.hpp>
 #include <cudf/types.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <memory>
@@ -50,7 +51,7 @@ std::unique_ptr<cudf::column> decimalDivide(
     cudf::data_type outputType,
     int32_t aRescale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /**
  * @brief Element-wise decimal division of a column by a scalar.
@@ -74,7 +75,7 @@ std::unique_ptr<cudf::column> decimalDivide(
     cudf::data_type outputType,
     int32_t aRescale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /**
  * @brief Element-wise decimal division of a scalar by a column.
@@ -98,7 +99,7 @@ std::unique_ptr<cudf::column> decimalDivide(
     cudf::data_type outputType,
     int32_t aRescale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 template <typename Lhs, typename Rhs>
 std::unique_ptr<cudf::column> decimalBinaryOperation(
@@ -108,6 +109,6 @@ std::unique_ptr<cudf::column> decimalBinaryOperation(
     cudf::data_type outputType,
     int32_t outputPrecision,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 } // namespace facebook::velox::cudf_velox

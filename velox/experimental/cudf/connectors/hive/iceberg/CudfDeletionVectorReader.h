@@ -26,6 +26,7 @@
 #include <cudf/utilities/memory_resource.hpp>
 #include <cudf/utilities/roaring_bitmap.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <cstddef>
@@ -73,7 +74,7 @@ class CudfDeletionVectorReader {
       cudf::mutable_column_view const& rowMask,
       cudf::column_view const& rowIndex,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref temp_mr);
+      cuda::mr::device_resource_ref temp_mr);
 
  private:
   // Representation of deletion vector v1 (DV-v1) blob source.

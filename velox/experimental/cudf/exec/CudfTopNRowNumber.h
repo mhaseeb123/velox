@@ -18,6 +18,8 @@
 #include "velox/experimental/cudf/exec/CudfOperator.h"
 #include "velox/experimental/cudf/vector/CudfVector.h"
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 class CudaEvent;
@@ -71,7 +73,7 @@ class CudfTopNRowNumber : public CudfOperatorBase {
   CudfVectorPtr reduceBatchToLocalCandidates(
       const CudfVectorPtr& cudfInput,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   // Merges two candidate sets (each already sorted by partition+ordering
   // keys and containing rows with ranks <= limit_ per partition) via
@@ -83,7 +85,7 @@ class CudfTopNRowNumber : public CudfOperatorBase {
       const CudfVectorPtr& previous,
       const CudfVectorPtr& incoming,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   const std::shared_ptr<const core::TopNRowNumberNode> node_;
   const int32_t limit_;

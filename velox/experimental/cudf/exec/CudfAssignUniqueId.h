@@ -21,6 +21,8 @@
 #include "velox/exec/Operator.h"
 #include "velox/vector/FlatVector.h"
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 class CudfAssignUniqueId : public CudfOperatorBase {
@@ -63,7 +65,7 @@ class CudfAssignUniqueId : public CudfOperatorBase {
   std::unique_ptr<cudf::column> generateIdColumn(
       vector_size_t size,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   void requestRowIds();
 

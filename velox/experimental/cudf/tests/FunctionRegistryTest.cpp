@@ -20,6 +20,8 @@
 #include "velox/core/QueryConfig.h"
 #include "velox/expression/FunctionSignature.h"
 
+#include <cuda/memory_resource>
+
 #include <gtest/gtest.h>
 
 #include <string>
@@ -44,7 +46,7 @@ class TagFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& /*inputColumns*/,
       cuda::stream_ref /*stream*/,
-      rmm::device_async_resource_ref /*mr*/) const override {
+      cuda::mr::device_resource_ref /*mr*/) const override {
     VELOX_UNREACHABLE("TagFunction::eval should not be called in these tests");
   }
 

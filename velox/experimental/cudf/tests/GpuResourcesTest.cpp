@@ -25,8 +25,8 @@
 #include <cudf/utilities/memory_resource.hpp>
 
 #include <rmm/device_buffer.hpp>
-#include <rmm/resource_ref.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda_runtime.h>
 
 #include <atomic>
@@ -119,7 +119,7 @@ class GpuResourcesTest : public OperatorTestBase {
   // Asserts that an allocation from each of 'resources' raises the live byte
   // count, and that freeing them returns it to the value it started at.
   void assertTracksAllocations(
-      const std::vector<rmm::device_async_resource_ref>& resources) {
+      const std::vector<cuda::mr::device_resource_ref>& resources) {
     const auto baseline = cudfAllocatedBytes();
     ASSERT_GE(baseline, 0);
 

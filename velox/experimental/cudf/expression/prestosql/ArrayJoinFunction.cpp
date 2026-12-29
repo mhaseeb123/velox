@@ -24,6 +24,8 @@
 #include <cudf/scalar/scalar.hpp>
 #include <cudf/strings/combine.hpp>
 
+#include <cuda/memory_resource>
+
 #include <string>
 
 namespace facebook::velox::cudf_velox::prestosql {
@@ -50,7 +52,7 @@ ArrayJoinFunction::ArrayJoinFunction(
 ColumnOrView ArrayJoinFunction::eval(
     std::vector<ColumnOrView>& inputColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   const cudf::string_scalar separator(separator_, true, stream, withTempMr(mr));
   // Presto writes nothing for a null element, not even the separator.
   const cudf::string_scalar nullElement(

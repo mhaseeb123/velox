@@ -24,6 +24,8 @@
 #include <cudf/merge.hpp>
 #include <cudf/sorting.hpp>
 
+#include <cuda/memory_resource>
+
 #include <algorithm>
 #include <limits>
 
@@ -83,7 +85,7 @@ CudfVectorPtr CudfTopN::mergeTopK(
     std::vector<CudfVectorPtr> topNBatches,
     int32_t k,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   std::vector<cudf::table_view> tableViews;
   std::vector<cuda::stream_ref> inputStreams;
   tableViews.reserve(topNBatches.size());
@@ -120,7 +122,7 @@ std::unique_ptr<cudf::table> CudfTopN::getTopK(
     cudf::table_view const& values,
     int32_t k,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto keys = values.select(sortKeys_);
   auto const indices = cudf::stable_sorted_order(
       keys, columnOrder_, nullOrder_, stream, withTempMr(mr));

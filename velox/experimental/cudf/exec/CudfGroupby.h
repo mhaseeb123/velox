@@ -20,6 +20,8 @@
 
 #include <cudf/groupby.hpp>
 
+#include <cuda/memory_resource>
+
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -66,7 +68,7 @@ struct StreamingGroupbyAggregator {
   virtual std::unique_ptr<cudf::column> makeOutputColumn(
       std::vector<cudf::groupby::aggregation_result>& results,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) = 0;
+      cuda::mr::device_resource_ref mr) = 0;
 
   virtual ~StreamingGroupbyAggregator() = default;
 
@@ -91,19 +93,19 @@ struct GroupbyAggregator {
       cudf::table_view const& tbl,
       std::vector<cudf::groupby::aggregation_request>& requests,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) = 0;
+      cuda::mr::device_resource_ref mr) = 0;
 
   virtual std::unique_ptr<cudf::column> makeOutputColumn(
       std::vector<cudf::groupby::aggregation_result>& results,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) = 0;
+      cuda::mr::device_resource_ref mr) = 0;
 
   // Finalizes the kIntermediate state column, which must hold exactly one
   // already-merged state per grouping key. Does not regroup.
   virtual std::unique_ptr<cudf::column> finalize(
       std::unique_ptr<cudf::column> state,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) = 0;
+      cuda::mr::device_resource_ref mr) = 0;
 
   // Release request temporaries after aggregate() has enqueued their last use.
   virtual void releaseInput() {
@@ -142,7 +144,7 @@ struct GroupbyAggregator {
       cudf::table_view const& tbl,
       uint32_t valueIdx,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
  private:
   std::unique_ptr<cudf::column> maskedValues_;
@@ -217,7 +219,7 @@ class CudfGroupby : public CudfOperatorBase {
       std::vector<std::unique_ptr<GroupbyAggregator>>& aggregators,
       TypePtr const& outputType,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   // Converts the merged per-key states in 'bufferedResult_' to final output
   // without regrouping. Keeps key columns as-is.

@@ -31,6 +31,7 @@
 #include <cub/device/device_for.cuh>
 #include <cub/device/device_reduce.cuh>
 #include <cuda/iterator>
+#include <cuda/memory_resource>
 #include <cuda/std/span>
 #include <cuda/std/tuple>
 #include <cuda/std/type_traits>
@@ -218,7 +219,7 @@ buildStateValidityMaskImpl(
     const cudf::column_view& sumCol,
     const cudf::column_view& countCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto numRows = sumCol.size();
   if (numRows == 0) {
     return {
@@ -259,7 +260,7 @@ void reduceDecimal64SumCount(
     cudf::mutable_column_view sum,
     cudf::mutable_column_view count,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   CUDF_EXPECTS(
       input.type().id() == cudf::type_id::DECIMAL64,
       "Direct decimal reduction requires DECIMAL64 input");
@@ -471,7 +472,7 @@ buildStateValidityMask(
     const cudf::column_view& sumCol,
     const cudf::column_view& countCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   return buildStateValidityMaskImpl(sumCol, countCol, stream, mr);
 }
 

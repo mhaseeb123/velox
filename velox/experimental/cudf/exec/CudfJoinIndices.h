@@ -22,9 +22,8 @@
 #include <cudf/table/table_view.hpp>
 #include <cudf/types.hpp>
 
-#include <rmm/resource_ref.hpp>
-
 #include <cuda/buffer>
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <memory>
@@ -44,7 +43,7 @@ class CudfJoinIndices {
   static std::unique_ptr<cudf::column> sequence(
       cudf::size_type numRows,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   /// Returns the indices of the rows that mask selects, as a column of
   /// size_type.
@@ -52,7 +51,7 @@ class CudfJoinIndices {
       cudf::column_view mask,
       MaskType maskType,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   /// Returns a non-owning INT32 column view of join indices.
   static cudf::column_view view(

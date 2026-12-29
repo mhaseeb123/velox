@@ -40,6 +40,8 @@
 #include <cudf/types.hpp>
 #include <cudf/unary.hpp>
 
+#include <cuda/memory_resource>
+
 #include <limits>
 #include <memory>
 #include <optional>
@@ -85,7 +87,7 @@ cudf::data_type indexDataType() {
 std::unique_ptr<cudf::column> extractNullIndex(
     cudf::lists_column_view const& listsView,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto nullIndex = cudf::numeric_scalar<cudf::size_type>(0, false, stream, mr);
   auto nullIndices =
       cudf::make_column_from_scalar(nullIndex, listsView.size(), stream, mr);
@@ -122,7 +124,7 @@ std::optional<int64_t> normalizeConstantIndex(
 std::unique_ptr<cudf::column> sanitizeBoolMask(
     cudf::column_view mask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // Comparisons against null inputs produce nulls. Treat them as false before
   // combining masks or reducing them to decide whether to throw.
   auto falseScalar = cudf::numeric_scalar<bool>(false, true, stream, mr);
@@ -133,7 +135,7 @@ std::unique_ptr<cudf::column> combineBoolMasks(
     cudf::column_view lhs,
     cudf::column_view rhs,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // These are BOOL8 value columns, not validity bitmasks. cudf::bitmask_or
   // would combine null masks instead of row-wise boolean values.
   return cudf::binary_operation(
@@ -149,7 +151,7 @@ std::unique_ptr<cudf::column> mergeBoolMasks(
     std::unique_ptr<cudf::column> lhs,
     std::unique_ptr<cudf::column> rhs,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   if (lhs == nullptr) {
     return rhs;
   }
@@ -163,7 +165,7 @@ std::unique_ptr<cudf::column> mergeBoolMasks(
 bool maskHasTrue(
     cudf::column_view mask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   if (mask.is_empty()) {
     return false;
   }
@@ -185,7 +187,7 @@ std::unique_ptr<cudf::column> applyNullMask(
     cudf::column_view col,
     cudf::column_view nullMask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto nullScalar =
       cudf::make_default_constructed_scalar(col.type(), stream, mr);
   nullScalar->set_valid_async(false, stream);
@@ -196,7 +198,7 @@ std::unique_ptr<cudf::column> castSizes(
     cudf::column_view const& sizesView,
     cudf::data_type indexType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   return indexType.id() == cudf::type_id::INT32
       ? std::make_unique<cudf::column>(sizesView, stream)
       : cudf::cast(sizesView, indexType, stream, mr);
@@ -208,7 +210,7 @@ std::unique_ptr<cudf::column> outOfBoundsMask(
     cudf::column_view const& sizes,
     const ArrayAccessPolicy& policy,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto zero = cudf::numeric_scalar<IndexType>(0, true, stream, mr);
   std::unique_ptr<cudf::column> lowerBound;
   std::unique_ptr<cudf::column> belowLower;
@@ -296,7 +298,7 @@ std::unique_ptr<cudf::column> normalizeAndValidateIndicesTyped(
     cudf::column_view const& sizesView,
     const ArrayAccessPolicy& policy,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto sizes = castSizes(sizesView, rawIndexView.type(), stream, mr);
   auto zero = cudf::numeric_scalar<IndexType>(0, true, stream, mr);
   auto one = cudf::numeric_scalar<IndexType>(1, true, stream, mr);
@@ -403,7 +405,7 @@ std::unique_ptr<cudf::column> normalizeAndValidateIndices(
     cudf::column_view const& sizesView,
     const ArrayAccessPolicy& policy,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   switch (rawIndexView.type().id()) {
     case cudf::type_id::INT8:
     case cudf::type_id::INT16: {
@@ -428,7 +430,7 @@ void validateConstantIndex(
     cudf::size_type normalizedIndex,
     cudf::column_view const& sizesView,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto indexScalar =
       cudf::numeric_scalar<cudf::size_type>(normalizedIndex, true, stream, mr);
   auto outOfBounds = sanitizeBoolMask(
@@ -452,7 +454,7 @@ std::unique_ptr<cudf::column> makeRepeatedArrayColumn(
     const velox::VectorPtr& arrayVector,
     cudf::size_type size,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // CudfFunction::eval receives columns only for non literal inputs. For a
   // constant array literal like subscript(array[1, 1, 0], groupid + 1), the
   // array side is not present in inputColumns. Convert only the single Velox
@@ -532,7 +534,7 @@ class ArrayAccessFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override {
+      cuda::mr::device_resource_ref mr) const override {
     // Case 1: constant array, variable index.
     //
     // Example from TPC-DS Q70:
@@ -602,7 +604,7 @@ class ArrayAccessFunction : public CudfFunction {
       cudf::lists_column_view const& listsView,
       cudf::column_view const& sizesView,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const {
+      cuda::mr::device_resource_ref mr) const {
     if (!constantIndex_.has_value()) {
       // A null literal index returns one null result per input array row.
       return extractNullIndex(listsView, stream, mr);

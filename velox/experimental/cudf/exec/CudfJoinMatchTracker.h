@@ -20,8 +20,7 @@
 #include <cudf/column/column_view.hpp>
 #include <cudf/types.hpp>
 
-#include <rmm/resource_ref.hpp>
-
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <memory>
@@ -36,21 +35,21 @@ class CudfJoinMatchTracker {
   CudfJoinMatchTracker(
       cudf::size_type numRows,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   /// Marks the rows present in matchedIndices as matched. The new flags are
   /// allocated from mr.
   void update(
       cudf::column_view matchedIndices,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   /// Marks the rows matched in peer as matched. The caller can destroy peer
   /// after merge() returns without synchronizing stream.
   void merge(
       const CudfJoinMatchTracker& peer,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   /// Orders reads on stream after the last write and returns a non-owning view.
   /// The caller must order those reads before replacing or freeing the flags.
@@ -64,12 +63,12 @@ class CudfJoinMatchTracker {
   /// Returns the indices of the rows that matched at least once.
   std::unique_ptr<cudf::column> matchedIndices(
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const;
+      cuda::mr::device_resource_ref mr) const;
 
   /// Returns the indices of the rows that never matched.
   std::unique_ptr<cudf::column> unmatchedIndices(
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const;
+      cuda::mr::device_resource_ref mr) const;
 
   /// Returns a BOOL8 column of numRows rows where row i is true if i appears in
   /// matchedIndices. Duplicate indices are allowed.
@@ -77,19 +76,19 @@ class CudfJoinMatchTracker {
       cudf::column_view matchedIndices,
       cudf::size_type numRows,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   /// Returns a BOOL8 column of numRows false values.
   static std::unique_ptr<cudf::column> allFalseFlags(
       cudf::size_type numRows,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
  private:
   void orFlags(
       cudf::column_view otherFlags,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   std::unique_ptr<cudf::column> flags_;
   // Both the allocation stream of flags_ and the stream of the last pending

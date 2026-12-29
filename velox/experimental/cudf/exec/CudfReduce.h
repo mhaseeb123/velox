@@ -18,6 +18,8 @@
 #include "velox/experimental/cudf/exec/CudfAggregation.h"
 #include "velox/experimental/cudf/exec/CudfOperator.h"
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 struct ReduceAggregator {
@@ -32,7 +34,7 @@ struct ReduceAggregator {
       TypePtr const& outputType,
       vector_size_t inputRowCount,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) = 0;
+      cuda::mr::device_resource_ref mr) = 0;
 
   virtual ~ReduceAggregator() = default;
 
@@ -102,7 +104,7 @@ class CudfReduce : public CudfOperatorBase {
   CudfVectorPtr doGlobalAggregation(
       cudf::table_view tableView,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   std::shared_ptr<const core::AggregationNode> aggregationNode_;
   std::vector<std::unique_ptr<ReduceAggregator>> aggregators_;

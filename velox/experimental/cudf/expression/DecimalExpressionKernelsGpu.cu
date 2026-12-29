@@ -36,6 +36,7 @@
 #include <cudf/utilities/traits.hpp>
 #include <cudf/utilities/type_dispatcher.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda_runtime.h>
 
 #include <concepts>
@@ -863,7 +864,7 @@ decimalBinaryOperationColColImpl(
     cudf::data_type outputType,
     int32_t outputPrecision,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   CUDF_EXPECTS(lhs.size() == rhs.size(), "Decimal binop requires equal sizes");
   auto [nullMask, nullCount] =
       cudf::bitmask_and(cudf::table_view({lhs, rhs}), stream, withTempMr(mr));
@@ -911,7 +912,7 @@ dispatchDecimalBinaryOperationColCol(
     cudf::data_type outputType,
     int32_t outputPrecision,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   return dispatchDecimalRep(lhs.type(), [&](auto lhsRep) {
     return dispatchDecimalRep(rhs.type(), [&](auto rhsRep) {
       return dispatchDecimalRep(outputType, [&](auto outRep) {
@@ -1000,7 +1001,7 @@ decimalBinaryOperationWithOverflow(
     cudf::data_type outputType,
     int32_t outputPrecision,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   validateDecimalBinaryOp(op);
   auto [result, statusFlag] = dispatchDecimalBinaryOperationColCol(
       lhs, rhs, op, outputType, outputPrecision, stream, mr);
@@ -1015,7 +1016,7 @@ decimalBinaryOperationWithOverflow(
     cudf::data_type outputType,
     int32_t outputPrecision,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   validateDecimalBinaryOp(op);
   if (!rhs.is_valid(stream)) {
     auto result = cudf::make_fixed_width_column(
@@ -1048,7 +1049,7 @@ decimalBinaryOperationWithOverflow(
     cudf::data_type outputType,
     int32_t outputPrecision,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   validateDecimalBinaryOp(op);
   if (!lhs.is_valid(stream)) {
     auto result = cudf::make_fixed_width_column(

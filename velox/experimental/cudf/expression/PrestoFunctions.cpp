@@ -41,6 +41,8 @@
 #include <cudf/strings/strings_column_view.hpp>
 #include <cudf/strings/strip.hpp>
 
+#include <cuda/memory_resource>
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -122,7 +124,7 @@ class SubstrFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override {
+      cuda::mr::device_resource_ref mr) const override {
     auto inputCol = asView(inputColumns[0]);
     const auto start = std::optional<cudf::size_type>{start_};
     const auto end =
@@ -178,7 +180,7 @@ class StrposFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override {
+      cuda::mr::device_resource_ref mr) const override {
     VELOX_CHECK(
         !inputColumns.empty(),
         "strpos requires at least one non-literal input column");
@@ -302,7 +304,7 @@ class TrimFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override {
+      cuda::mr::device_resource_ref mr) const override {
     return cudf::strings::strip(
         cudf::strings_column_view(asView(inputColumns[0])),
         side_,

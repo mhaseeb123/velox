@@ -24,6 +24,7 @@
 #include <folly/executors/CPUThreadPoolExecutor.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <cuda/memory_resource>
 
 #include <algorithm>
 #include <chrono>
@@ -266,8 +267,7 @@ class CudfRegistration {
   CudfRegistration& operator=(const CudfRegistration&) = delete;
 
  private:
-  std::optional<cuda::mr::any_resource<cuda::mr::device_accessible>>
-      previousOutputMr_;
+  std::optional<cuda::mr::any_device_resource> previousOutputMr_;
 };
 
 // A producer Task and the batches its Values node emits.

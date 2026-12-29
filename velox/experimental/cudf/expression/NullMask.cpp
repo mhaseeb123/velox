@@ -21,6 +21,8 @@
 #include <cudf/copying.hpp>
 #include <cudf/null_mask.hpp>
 
+#include <cuda/memory_resource>
+
 #include <utility>
 #include <vector>
 
@@ -30,7 +32,7 @@ void mergeNullSourceNullsIntoResult(
     cudf::column& result,
     cudf::column_view nullSourceColumn,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   mergeNullSourceNullsIntoResult(
       result, std::vector<cudf::column_view>{nullSourceColumn}, stream, mr);
 }
@@ -39,7 +41,7 @@ void mergeNullSourceNullsIntoResult(
     cudf::column& result,
     const std::vector<cudf::column_view>& nullSourceColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   std::vector<cudf::column_view> nullableSourceColumns;
   nullableSourceColumns.reserve(nullSourceColumns.size());
   for (auto nullSourceColumn : nullSourceColumns) {

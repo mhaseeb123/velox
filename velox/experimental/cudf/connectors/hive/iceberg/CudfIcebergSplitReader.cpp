@@ -44,6 +44,8 @@
 
 #include <rmm/device_buffer.hpp>
 
+#include <cuda/memory_resource>
+
 #include <folly/Conv.h>
 #include <folly/lang/Bits.h>
 
@@ -234,7 +236,7 @@ void CudfIcebergSplitReader::prepareSplitInternal(
   }
 }
 
-rmm::device_async_resource_ref
+cuda::mr::device_resource_ref
 CudfIcebergSplitReader::determineCudfMemoryResource() const {
   // Use temporary mr when there are filters beyond table read.
   const auto needsTempMr = deferredFilter() or deletionVectorFile_ or
@@ -909,7 +911,7 @@ std::unique_ptr<cudf::scalar> CudfIcebergSplitReader::makeInjectedScalar(
 
 std::unique_ptr<cudf::table> CudfIcebergSplitReader::buildOutputTable(
     std::unique_ptr<cudf::table>&& table,
-    rmm::device_async_resource_ref mr,
+    cuda::mr::device_resource_ref mr,
     std::optional<cudf::size_type> rowCountOverride) const {
   const auto numRows = rowCountOverride.value_or(table->num_rows());
   auto columns = rowCountOverride.has_value()

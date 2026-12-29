@@ -20,6 +20,7 @@
 
 #include <cudf/table/table.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <memory>
@@ -31,7 +32,7 @@ namespace facebook::velox::cudf_velox {
 [[nodiscard]] std::unique_ptr<cudf::table> concatenateTables(
     std::vector<std::unique_ptr<cudf::table>> tables,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /**
  * @brief Concatenates multiple CudfVectors into a single cudf::table.
@@ -57,7 +58,7 @@ namespace facebook::velox::cudf_velox {
     std::vector<CudfVectorPtr> tables,
     const TypePtr& tableType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /**
  * @brief Concatenates multiple CUDF tables with automatic batching based on
@@ -93,7 +94,7 @@ getConcatenatedTableBatched(
     std::vector<CudfVectorPtr> tables,
     const TypePtr& tableType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /**
  * @brief Concatenates multiple CudfVectors into CudfVector output batches.
@@ -107,7 +108,7 @@ getConcatenatedTableBatched(
     std::vector<CudfVectorPtr>&& vectors,
     const TypePtr& tableType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /**
  * @brief Wrapper for CUDA events used for stream synchronization.
@@ -217,7 +218,7 @@ std::unique_ptr<cudf::column> makeAllNullColumn(
     const TypePtr& type,
     cudf::size_type numRows,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /// Extract the base function name from a possibly-prefixed name.
 /// Handles both Presto-style "presto.default.lag" and simple "lag".

@@ -26,6 +26,8 @@
 #include <cudf/null_mask.hpp>
 #include <cudf/table/table_view.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 namespace {
 
@@ -74,7 +76,7 @@ std::unique_ptr<cudf::column> makeAllNullDecimalColumn(
     cudf::data_type outputType,
     cudf::size_type size,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   return cudf::make_fixed_width_column(
       outputType, size, cudf::mask_state::ALL_NULL, stream, withTempMr(mr));
 }
@@ -105,7 +107,7 @@ std::unique_ptr<cudf::column> decimalBinaryOperation(
     cudf::data_type outputType,
     int32_t outputPrecision,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto [result, status] = decimalBinaryOperationWithOverflow(
       lhs, rhs, op, outputType, outputPrecision, stream, mr);
   checkDecimalBinaryOpStatus(status, op);
@@ -119,7 +121,7 @@ template std::unique_ptr<cudf::column> decimalBinaryOperation(
     cudf::data_type,
     int32_t,
     cuda::stream_ref,
-    rmm::device_async_resource_ref);
+    cuda::mr::device_resource_ref);
 
 template std::unique_ptr<cudf::column> decimalBinaryOperation(
     const cudf::column_view&,
@@ -128,7 +130,7 @@ template std::unique_ptr<cudf::column> decimalBinaryOperation(
     cudf::data_type,
     int32_t,
     cuda::stream_ref,
-    rmm::device_async_resource_ref);
+    cuda::mr::device_resource_ref);
 
 template std::unique_ptr<cudf::column> decimalBinaryOperation(
     const cudf::scalar&,
@@ -137,7 +139,7 @@ template std::unique_ptr<cudf::column> decimalBinaryOperation(
     cudf::data_type,
     int32_t,
     cuda::stream_ref,
-    rmm::device_async_resource_ref);
+    cuda::mr::device_resource_ref);
 
 std::unique_ptr<cudf::column> decimalDivide(
     const cudf::column_view& lhs,
@@ -145,7 +147,7 @@ std::unique_ptr<cudf::column> decimalDivide(
     cudf::data_type outputType,
     int32_t aRescale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   VELOX_CHECK_EQ(lhs.size(), rhs.size(), "Decimal divide requires equal sizes");
   // Use VELOX_CHECK (not _EQ) so failed checks do not pass cudf::type_id into
   // fmt, which has no formatter for that enum.
@@ -198,7 +200,7 @@ std::unique_ptr<cudf::column> decimalDivide(
     cudf::data_type outputType,
     int32_t aRescale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   VELOX_CHECK_GE(
       aRescale, 0, "Decimal divide requires non-negative rescale factor");
   // Rescale indexes DecimalUtil::kPowersOfTen; same bound as Presto divide
@@ -249,7 +251,7 @@ std::unique_ptr<cudf::column> decimalDivide(
     cudf::data_type outputType,
     int32_t aRescale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   VELOX_CHECK_GE(
       aRescale, 0, "Decimal divide requires non-negative rescale factor");
   // Rescale indexes DecimalUtil::kPowersOfTen; same bound as Presto divide

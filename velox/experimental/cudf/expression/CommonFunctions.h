@@ -20,6 +20,8 @@
 
 #include "velox/expression/FunctionSignature.h"
 
+#include <cuda/memory_resource>
+
 #include <initializer_list>
 
 namespace facebook::velox::cudf_velox {
@@ -31,7 +33,7 @@ class IsNullFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override;
+      cuda::mr::device_resource_ref mr) const override;
 };
 
 struct ArrayAccessPolicy {

@@ -17,6 +17,8 @@
 
 #include "velox/experimental/cudf/expression/ExpressionEvaluator.h"
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox::sparksql {
 
 /// Spark hash_with_seed(seed, ...). Computes cuDF's Spark-compatible
@@ -31,7 +33,7 @@ class HashFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override;
+      cuda::mr::device_resource_ref mr) const override;
 
  private:
   // Constant non-negative seed extracted from the first argument.

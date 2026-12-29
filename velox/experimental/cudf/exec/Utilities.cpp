@@ -28,6 +28,7 @@
 #include <cudf/scalar/scalar_factories.hpp>
 #include <cudf/utilities/memory_resource.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda_runtime_api.h>
 
 #include <algorithm>
@@ -61,7 +62,7 @@ vector_size_t checkedVectorSize(size_t rowCount) {
 std::unique_ptr<cudf::table> concatenateTables(
     std::vector<std::unique_ptr<cudf::table>> tables,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // Check for empty vector
   VELOX_CHECK_GT(tables.size(), 0);
 
@@ -83,7 +84,7 @@ namespace {
 std::unique_ptr<cudf::table> makeEmptyTable(
     const TypePtr& type,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   std::vector<std::unique_ptr<cudf::column>> emptyColumns;
   emptyColumns.reserve(type->size());
   for (size_t i = 0; i < type->size(); ++i) {
@@ -98,7 +99,7 @@ std::unique_ptr<cudf::table> getConcatenatedTable(
     std::vector<CudfVectorPtr> tables,
     const TypePtr& tableType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // Check for empty vector
   if (tables.size() == 0) {
     return makeEmptyTable(tableType, stream, mr);
@@ -132,7 +133,7 @@ std::vector<std::unique_ptr<cudf::table>> getConcatenatedTableBatched(
     std::vector<CudfVectorPtr> tables,
     const TypePtr& tableType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   std::vector<std::unique_ptr<cudf::table>> concatTables;
   // Check for empty vector
   if (tables.size() == 0) {
@@ -197,7 +198,7 @@ std::vector<CudfVectorPtr> getConcatenatedCudfVectorsBatched(
     std::vector<CudfVectorPtr>&& vectors,
     const TypePtr& tableType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   VELOX_CHECK_NOT_NULL(pool);
 
   std::vector<CudfVectorPtr> outputVectors;
@@ -305,7 +306,7 @@ std::unique_ptr<cudf::column> makeAllNullColumn(
     const TypePtr& type,
     cudf::size_type numRows,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   switch (type->kind()) {
     case TypeKind::ARRAY: {
       // LIST: zeroed offsets (numRows + 1 zeros) + empty child + ALL_NULL mask.

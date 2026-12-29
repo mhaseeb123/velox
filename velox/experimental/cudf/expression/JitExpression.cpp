@@ -17,6 +17,8 @@
 #include "velox/experimental/cudf/expression/ExpressionEvaluatorRegistry.h"
 #include "velox/experimental/cudf/expression/JitExpression.h"
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 JitExpression::JitExpression(
@@ -33,7 +35,7 @@ void JitExpression::close() {
 ColumnOrView JitExpression::eval(
     std::vector<cudf::column_view> inputColumnViews,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr,
+    cuda::mr::device_resource_ref mr,
     bool finalize) {
   auto precomputedColumns = precomputeSubexpressions(
       inputColumnViews,

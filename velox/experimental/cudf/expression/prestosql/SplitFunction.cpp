@@ -23,6 +23,8 @@
 #include <cudf/scalar/scalar.hpp>
 #include <cudf/strings/split/split.hpp>
 
+#include <cuda/memory_resource>
+
 #include <limits>
 
 namespace facebook::velox::cudf_velox::prestosql {
@@ -82,7 +84,7 @@ SplitFunction::SplitFunction(
 ColumnOrView SplitFunction::eval(
     std::vector<ColumnOrView>& inputColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   const cudf::string_scalar delimiter(delimiter_, true, stream, withTempMr(mr));
   return cudf::strings::split_record(
       asView(inputColumns[0]),

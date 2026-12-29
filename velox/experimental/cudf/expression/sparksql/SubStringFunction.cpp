@@ -28,6 +28,8 @@
 #include <cudf/strings/slice.hpp>
 #include <cudf/unary.hpp>
 
+#include <cuda/memory_resource>
+
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -101,7 +103,7 @@ class SubStringFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override {
+      cuda::mr::device_resource_ref mr) const override {
     VELOX_CHECK(
         !inputColumns.empty(),
         "substring requires at least one non-literal input column");
@@ -273,7 +275,7 @@ class SubStringFunction : public CudfFunction {
   static std::unique_ptr<cudf::column> makeWideIndexColumn(
       cudf::column_view indexColumn,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     auto casted = cudf::cast(
         indexColumn, cudf::data_type{cudf::type_to_id<int64_t>()}, stream, mr);
     if (!indexColumn.has_nulls()) {
@@ -289,7 +291,7 @@ class SubStringFunction : public CudfFunction {
   static std::unique_ptr<cudf::column> makeIndexColumn(
       cudf::column_view indexColumn,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     auto casted = cudf::cast(
         indexColumn,
         cudf::data_type{cudf::type_to_id<cudf::size_type>()},
@@ -309,7 +311,7 @@ class SubStringFunction : public CudfFunction {
       cudf::size_type inputLength,
       cudf::size_type rowCount,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     cudf::numeric_scalar<int64_t> inputLengthScalar(
         inputLength, true, stream, mr);
     return cudf::make_column_from_scalar(
@@ -320,7 +322,7 @@ class SubStringFunction : public CudfFunction {
       cudf::column_view stopColumn,
       cudf::column_view inputLengthColumn64,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     cudf::numeric_scalar<int64_t> zero(0, true, stream, mr);
     cudf::numeric_scalar<int64_t> noUpperBound(0, false, stream, mr);
     auto nonNegativeStop =
@@ -353,7 +355,7 @@ class SubStringFunction : public CudfFunction {
       WideLength const& length64,
       cudf::column_view inputLengthColumn64,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     auto unclampedStop = cudf::binary_operation(
         preLengthStartColumn64,
         length64,
@@ -370,7 +372,7 @@ class SubStringFunction : public CudfFunction {
       cudf::size_type length,
       cudf::column_view inputLengthColumn64,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     cudf::numeric_scalar<int64_t> length64(length, true, stream, mr);
     return makeStopColumnFromWideInputs(
         preLengthStartColumn64, length64, inputLengthColumn64, stream, mr);
@@ -381,7 +383,7 @@ class SubStringFunction : public CudfFunction {
       cudf::column_view lengthColumn64,
       cudf::column_view inputLengthColumn64,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     return makeStopColumnFromWideInputs(
         preLengthStartColumn64,
         lengthColumn64,
@@ -394,7 +396,7 @@ class SubStringFunction : public CudfFunction {
       cudf::column_view startColumn,
       cudf::column_view inputLengthColumn64,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     auto startValues = makeWideIndexColumn(startColumn, stream, mr);
     cudf::numeric_scalar<int64_t> zero(0, true, stream, mr);
     cudf::numeric_scalar<int64_t> one(1, true, stream, mr);
@@ -471,7 +473,7 @@ class SubStringFunction : public CudfFunction {
       int32_t rawStartValue,
       cudf::size_type rowCount,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     cudf::numeric_scalar<int64_t> zero(0, true, stream, mr);
     if (rawStartValue > 0) {
       cudf::numeric_scalar<int64_t> adjustedStart(
@@ -497,7 +499,7 @@ class SubStringFunction : public CudfFunction {
       int32_t rawStartValue,
       cudf::size_type rowCount,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     if (rawStartValue > 0) {
       cudf::numeric_scalar<cudf::size_type> adjustedStart(
           normalizePositiveStart(rawStartValue), true, stream, mr);

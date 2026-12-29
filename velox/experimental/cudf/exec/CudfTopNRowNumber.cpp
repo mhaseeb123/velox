@@ -31,6 +31,8 @@
 #include <cudf/stream_compaction.hpp>
 #include <cudf/unary.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 namespace {
@@ -39,7 +41,7 @@ cudf::table_view makePartitionKeys(
     cudf::table_view sortedView,
     const std::vector<cudf::size_type>& partitionKeyIndices,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr,
+    cuda::mr::device_resource_ref mr,
     std::unique_ptr<cudf::column>& singlePartitionCol) {
   if (!partitionKeyIndices.empty()) {
     return sortedView.select(partitionKeyIndices);
@@ -58,7 +60,7 @@ std::unique_ptr<cudf::column> computeRanks(
     const std::vector<cudf::size_type>& sortKeyIndices,
     core::TopNRowNumberNode::RankFunction rankFunction,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   std::unique_ptr<cudf::column> singlePartitionCol;
   auto partKeys = makePartitionKeys(
       view, partitionKeyIndices, stream, mr, singlePartitionCol);
@@ -115,7 +117,7 @@ std::unique_ptr<cudf::column> makeLimitMask(
     const cudf::column& ranks,
     int32_t limit,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto limitScalar =
       cudf::numeric_scalar<int64_t>(limit, true, stream, withTempMr(mr));
   return cudf::binary_operation(
@@ -225,7 +227,7 @@ CudfTopNRowNumber::CudfTopNRowNumber(
 CudfVectorPtr CudfTopNRowNumber::reduceBatchToLocalCandidates(
     const CudfVectorPtr& cudfInput,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto inputView = cudfInput->getTableView();
   auto keyTable = inputView.select(allSortKeys_);
   auto indices = cudf::stable_sorted_order(
@@ -276,7 +278,7 @@ CudfVectorPtr CudfTopNRowNumber::mergeAndPruneCandidates(
     const CudfVectorPtr& previous,
     const CudfVectorPtr& incoming,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   std::vector<cuda::stream_ref> inputStreams{
       previous->stream(), incoming->stream()};
   cudf::detail::join_streams(inputStreams, stream);

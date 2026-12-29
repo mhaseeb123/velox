@@ -21,6 +21,8 @@
 
 #include <cudf/scalar/scalar.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 /// Truncates a timestamp or date to the specified unit (second, minute, hour,
@@ -37,7 +39,7 @@ class DateTruncFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override;
+      cuda::mr::device_resource_ref mr) const override;
 
  private:
   functions::DateTimeUnit unit_{};

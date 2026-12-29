@@ -51,6 +51,7 @@
 #include <rmm/exec_policy.hpp>
 
 #include <cuda/buffer>
+#include <cuda/memory_resource>
 #include <cuda/stream>
 #include <nvtx3/nvtx3.hpp>
 
@@ -68,7 +69,7 @@ vector_size_t filteredOutputNumRows(
     cudf::column_view filterColumn,
     const std::vector<std::unique_ptr<cudf::column>>& joinedCols,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref tempMr) {
+    cuda::mr::device_resource_ref tempMr) {
   if (!zeroColumnOutput) {
     return joinedCols.empty() ? 0 : joinedCols[0]->size();
   }
@@ -1015,7 +1016,7 @@ namespace {
 std::unique_ptr<cudf::column> createProbeKeyNullMask(
     cudf::table_view keyView,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto numRows = keyView.num_rows();
 
   if (keyView.num_columns() == 0 || numRows == 0) {
@@ -1046,7 +1047,7 @@ std::unique_ptr<cudf::column> applyNullMask(
     cudf::column_view col,
     cudf::column_view nullMask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // Create a null scalar (valid=false means NULL)
   auto nullScalar =
       cudf::numeric_scalar<bool>(false, false, stream, withTempMr(mr));
@@ -1066,7 +1067,7 @@ createCrossProductIndices(
     cudf::column_view leftIndices,
     cudf::column_view rightIndices,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto numLeft = leftIndices.size();
   auto numRight = rightIndices.size();
 

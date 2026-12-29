@@ -25,6 +25,8 @@
 #include <cudf/datetime.hpp>
 #include <cudf/unary.hpp>
 
+#include <cuda/memory_resource>
+
 #include <limits>
 #include <optional>
 
@@ -77,7 +79,7 @@ void checkValueRange(
     cudf::column_view valueCol,
     cudf::column_view dateCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   constexpr auto kMin = std::numeric_limits<int32_t>::min();
   constexpr auto kMax = std::numeric_limits<int32_t>::max();
   const auto boolType = cudf::data_type(cudf::type_id::BOOL8);
@@ -126,7 +128,7 @@ std::unique_ptr<cudf::column> scaleToInt32(
     cudf::column_view dateCol,
     int32_t scale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   checkValueRange(valueCol, dateCol, stream, mr);
 
   auto int32Type = cudf::data_type(cudf::type_id::INT32);
@@ -200,7 +202,7 @@ DateAddFunction::DateAddFunction(
 ColumnOrView DateAddFunction::eval(
     std::vector<ColumnOrView>& inputColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   // Walk the non-literal inputs in argument order. Constants were captured at
   // construction time and never appear in inputColumns, so the first slot
   // holds value (if value is a column), and the next slot holds date (if
@@ -237,7 +239,7 @@ ColumnOrView DateAddFunction::evalDayBased(
     cudf::column_view dateCol,
     std::optional<cudf::column_view> valueCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   const auto outType = cudf::data_type(cudf::type_id::TIMESTAMP_DAYS);
   const auto scale = unitScale(unit_);
 
@@ -275,7 +277,7 @@ ColumnOrView DateAddFunction::evalMonthBased(
     cudf::column_view dateCol,
     std::optional<cudf::column_view> valueCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   const auto scale = unitScale(unit_);
 
   if (!valueCol.has_value()) {

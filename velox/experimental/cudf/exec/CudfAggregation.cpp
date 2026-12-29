@@ -31,6 +31,7 @@
 #include <cudf/transform.hpp>
 
 #include <cuda/buffer>
+#include <cuda/memory_resource>
 
 #include <algorithm>
 #include <numeric>
@@ -177,7 +178,7 @@ std::unique_ptr<cudf::column> applyMask(
     cudf::column_view values,
     cudf::column_view mask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // copy_if_else(lhs, rhs, bool_mask): out[i] = (mask.valid(i) && mask[i]) ?
   // lhs[i] : rhs. A null mask element is treated as false, so mask-false and
   // mask-null both yield NULL (excluded) — matching Velox mask semantics.
@@ -194,7 +195,7 @@ std::unique_ptr<cudf::column> materializeMaskedColumn(
     uint32_t inputIndex,
     std::optional<uint32_t> maskIndex,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   if (!maskIndex.has_value()) {
     return nullptr;
   }
@@ -205,7 +206,7 @@ std::unique_ptr<cudf::column> materializeMaskedColumn(
 std::unique_ptr<cudf::column> maskToValidityColumn(
     cudf::column_view mask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   // bools_to_mask sets bit i iff mask[i] is true; a false or null entry clears
   // it. Using that bitmask as the column's validity makes COUNT_VALID over the
   // result count the mask-true rows. The data buffer is never read by

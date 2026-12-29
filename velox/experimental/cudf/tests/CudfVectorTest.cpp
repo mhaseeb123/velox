@@ -27,7 +27,6 @@
 
 #include <rmm/mr/cuda_async_memory_resource.hpp>
 #include <rmm/mr/per_device_resource.hpp>
-#include <rmm/resource_ref.hpp>
 
 #include <cuda/buffer>
 #include <cuda/memory_resource>
@@ -135,7 +134,7 @@ void get_property(
 
 std::unique_ptr<cudf::table> makeTable(
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   std::array<int32_t, 4> values{{1, 2, 3, 4}};
   cuda::device_buffer<int32_t> data(stream, mr, values.size(), cuda::no_init);
   CUDF_CUDA_TRY(cudaMemcpyAsync(
@@ -169,7 +168,7 @@ constexpr std::size_t kNumNestedTableBuffers{5};
 // allocated null mask.
 std::unique_ptr<cudf::table> makeNestedTable(
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   constexpr cudf::size_type kNumRows{4};
   auto makeIntegers = [&]() {
     return cudf::make_numeric_column(
@@ -208,9 +207,7 @@ std::unique_ptr<cudf::packed_table> makePackedTable(
     RecordingAsyncDeviceResource& resource) {
   auto table = makeTable(stream, cudf::get_current_device_resource_ref());
   auto packedColumns = cudf::pack(
-      table->view(),
-      stream,
-      rmm::to_device_async_resource_ref_checked(&resource));
+      table->view(), stream, cuda::mr::device_resource_ref{resource});
   // CudfVector does not join producer streams. Synchronize the packing stream
   // before handing the packed table to CudfVector.
   stream.sync();
@@ -249,8 +246,7 @@ TEST_F(CudfVectorTest, rebindOwnedTableDeallocationStream) {
   RecordingAsyncDeviceResource resource;
 
   auto table = makeNestedTable(
-      allocationStream.view(),
-      rmm::to_device_async_resource_ref_checked(&resource));
+      allocationStream.view(), cuda::mr::device_resource_ref{resource});
   allocationStream.view().sync();
 
   auto vector = std::make_shared<CudfVector>(
@@ -277,8 +273,7 @@ TEST_F(CudfVectorTest, ownedTableDestructionUsesConsumerStream) {
   RecordingAsyncDeviceResource resource;
 
   auto table = makeNestedTable(
-      allocationStream.view(),
-      rmm::to_device_async_resource_ref_checked(&resource));
+      allocationStream.view(), cuda::mr::device_resource_ref{resource});
   allocationStream.view().sync();
 
   // The table's buffers were allocated on allocationStream, but downstream
@@ -355,7 +350,7 @@ TEST_F(CudfVectorTest, orderDeallocationsRejectsReleasedInput) {
   TestCudaStream allocationStream;
   TestCudaStream targetStream;
   RecordingAsyncDeviceResource resource;
-  auto mr = rmm::to_device_async_resource_ref_checked(&resource);
+  auto mr = cuda::mr::device_resource_ref{resource};
 
   auto makeVector = [&]() {
     auto table = makeNestedTable(allocationStream.view(), mr);

@@ -28,6 +28,8 @@
 #include <cudf/transform.hpp>
 #include <cudf/utilities/error.hpp>
 
+#include <cuda/memory_resource>
+
 #include <algorithm>
 #include <array>
 #include <iterator>
@@ -80,7 +82,7 @@ std::unique_ptr<cudf::column> transformWithTicksPerSecond(
     const cudf::numeric_scalar<int64_t>& ticksPerSecond,
     cudf::data_type outputType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   const cudf::column_view ticksPerSecondView{
       cudf::data_type{cudf::type_id::INT64},
       /*size=*/1,
@@ -194,7 +196,7 @@ FromUnixtimeFunction::FromUnixtimeFunction(
 ColumnOrView FromUnixtimeFunction::eval(
     std::vector<ColumnOrView>& inputColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   std::unique_ptr<cudf::column> ticks;
   try {
     ticks = transformWithTicksPerSecond(
@@ -249,7 +251,7 @@ ToUnixtimeFunction::ToUnixtimeFunction(
 ColumnOrView ToUnixtimeFunction::eval(
     std::vector<ColumnOrView>& inputColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   const auto input = asView(inputColumns[0]);
   // A timestamp column that a reader produced can carry a unit other than the
   // configured one, so the tick count of a second follows the column.

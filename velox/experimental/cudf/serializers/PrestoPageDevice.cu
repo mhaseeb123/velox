@@ -31,7 +31,6 @@
 
 #include <rmm/device_scalar.hpp>
 #include <rmm/exec_policy.hpp>
-#include <rmm/resource_ref.hpp>
 
 #include <cub/device/device_memcpy.cuh>
 #include <cub/device/device_scan.cuh>
@@ -207,7 +206,7 @@ template <typename T>
 cuda::device_buffer<T> toDevice(
     cudf::host_span<const T> values,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto result = cudf::detail::make_device_buffer_async(
       values, stream, cudf::memory_resources{mr, mr});
   if (!values.is_device_accessible()) {
@@ -222,10 +221,10 @@ cuda::device_buffer<T> toDevice(
 using StreamProp =
     cuda::std::execution::prop<cuda::get_stream_t, cuda::stream_ref>;
 using MrProp = cuda::std::execution::
-    prop<cuda::mr::get_memory_resource_t, rmm::device_async_resource_ref>;
+    prop<cuda::mr::get_memory_resource_t, cuda::mr::device_resource_ref>;
 using CubEnv = cuda::std::execution::env<StreamProp, MrProp>;
 
-CubEnv cubEnv(cuda::stream_ref stream, rmm::device_async_resource_ref mr) {
+CubEnv cubEnv(cuda::stream_ref stream, cuda::mr::device_resource_ref mr) {
   return CubEnv{
       StreamProp{cuda::get_stream_t{}, stream},
       MrProp{cuda::mr::get_memory_resource_t{}, mr}};

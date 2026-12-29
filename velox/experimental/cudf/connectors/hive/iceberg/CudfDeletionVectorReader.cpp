@@ -25,6 +25,8 @@
 #include <cudf/column/column_factories.hpp>
 #include <cudf/unary.hpp>
 
+#include <cuda/memory_resource>
+
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -316,7 +318,7 @@ void CudfDeletionVectorReader::applyDeletes(
     cudf::mutable_column_view const& deleteMask,
     cudf::column_view const& rowIndex,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr) {
+    cuda::mr::device_resource_ref temp_mr) {
   if (rowIndex.size() == 0) {
     return;
   }

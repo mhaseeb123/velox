@@ -25,6 +25,7 @@
 #include <rmm/exec_policy.hpp>
 
 #include <cuda/iterator>
+#include <cuda/memory_resource>
 #include <cuda/std/limits>
 #include <cuda/std/type_traits>
 #include <thrust/count.h>
@@ -80,7 +81,7 @@ void applyBitmapToMask(
     cudf::column_view const& rowIndex,
     cudf::mutable_column_view const& deleteMask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr) {
+    cuda::mr::device_resource_ref temp_mr) {
   auto iter = cuda::counting_iterator{0};
   thrust::transform(
       rmm::exec_policy_nosync(stream, temp_mr),
@@ -94,7 +95,7 @@ void applyBitmapToMask(
 cudf::size_type countDeletedRows(
     cudf::column_view const& deleteMask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr) {
+    cuda::mr::device_resource_ref temp_mr) {
   return static_cast<cudf::size_type>(thrust::count(
       rmm::exec_policy_nosync(stream, temp_mr),
       deleteMask.begin<bool>(),
@@ -106,7 +107,7 @@ void scatterDeletesToMask(
     cudf::mutable_column_view const& deleteMask,
     cudf::device_span<const cudf::size_type> indices,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr) {
+    cuda::mr::device_resource_ref temp_mr) {
   // Alternate: Use `cudf::scatter` but it produces a new column.
   auto iter = cuda::constant_iterator<bool>(true);
   thrust::scatter(
@@ -122,7 +123,7 @@ void scatter32BitDVMatchesToMask(
     cudf::column_view const& dvMatches,
     cudf::mutable_column_view const& deleteMask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr) {
+    cuda::mr::device_resource_ref temp_mr) {
   auto indices = cuda::counting_iterator<cudf::size_type>{0};
   thrust::transform(
       rmm::exec_policy_nosync(stream, temp_mr),
@@ -140,7 +141,7 @@ void fillSequence(
     ValueType startRow,
     int64_t numRows,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref temp_mr) {
+    cuda::mr::device_resource_ref temp_mr) {
   auto rowIndexIter = rowIndices.begin<ValueType>();
   thrust::sequence(
       rmm::exec_policy_nosync(stream, temp_mr),
@@ -154,13 +155,13 @@ template void fillSequence<uint32_t>(
     uint32_t,
     int64_t,
     cuda::stream_ref,
-    rmm::device_async_resource_ref);
+    cuda::mr::device_resource_ref);
 
 template void fillSequence<uint64_t>(
     cudf::mutable_column_view const&,
     uint64_t,
     int64_t,
     cuda::stream_ref,
-    rmm::device_async_resource_ref);
+    cuda::mr::device_resource_ref);
 
 } // namespace facebook::velox::cudf_velox::connector::hive::iceberg

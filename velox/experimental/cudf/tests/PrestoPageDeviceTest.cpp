@@ -30,6 +30,7 @@
 #include <cudf/utilities/span.hpp>
 
 #include <cuda/buffer>
+#include <cuda/memory_resource>
 #include <cuda_runtime.h>
 
 #include <gtest/gtest.h>
@@ -104,7 +105,7 @@ class PrestoPageDeviceTest : public testing::Test {
   static constexpr int32_t kNumStrings = 8;
 
   cuda::stream_ref stream_{cudfGlobalStreamPool().get_stream()};
-  rmm::device_async_resource_ref mr_{cudf::get_current_device_resource_ref()};
+  cuda::mr::device_resource_ref mr_{cudf::get_current_device_resource_ref()};
 };
 
 TEST_F(PrestoPageDeviceTest, pageBoundariesWithoutStrings) {

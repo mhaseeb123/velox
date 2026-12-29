@@ -25,6 +25,8 @@
 #include "velox/vector/ComplexVector.h"
 #include "velox/vector/ConstantVector.h"
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 cudf::ast::expression const& createAstTree(
@@ -92,7 +94,7 @@ void ASTExpression::close() {
 ColumnOrView ASTExpression::eval(
     std::vector<cudf::column_view> inputColumnViews,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr,
+    cuda::mr::device_resource_ref mr,
     bool finalize) {
   auto precomputedColumns = precomputeSubexpressions(
       inputColumnViews,

@@ -18,6 +18,7 @@
 #include <cudf/column/column.hpp>
 #include <cudf/column/column_view.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <memory>
@@ -34,7 +35,7 @@ DecimalSumStateColumns reduceDecimal64SumCount(
     const cudf::column_view& input,
     numeric::scale_type outputScale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /**
  * Decodes intermediate decimal SUM aggregate state stored as a cuDF STRING
@@ -55,7 +56,7 @@ DecimalSumStateColumns deserializeDecimalSumState(
     const cudf::column_view& stateCol,
     int32_t scale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /**
  * Encodes partial decimal SUM state (DECIMAL64 or DECIMAL128 sums plus INT64
@@ -75,7 +76,7 @@ std::unique_ptr<cudf::column> serializeDecimalSumState(
     const cudf::column_view& sumCol,
     const cudf::column_view& countCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /**
  * Finalizes AVG from intermediate SUM state: divides each sum by its count on
@@ -94,6 +95,6 @@ std::unique_ptr<cudf::column> computeDecimalAverage(
     const cudf::column_view& sumCol,
     const cudf::column_view& countCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 } // namespace facebook::velox::cudf_velox

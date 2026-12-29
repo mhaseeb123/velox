@@ -21,6 +21,8 @@
 
 #include <cudf/scalar/scalar.hpp>
 
+#include <cuda/memory_resource>
+
 #include <optional>
 
 namespace facebook::velox::cudf_velox::prestosql {
@@ -43,7 +45,7 @@ class DateAddFunction : public CudfFunction {
   ColumnOrView eval(
       std::vector<ColumnOrView>& inputColumns,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const override;
+      cuda::mr::device_resource_ref mr) const override;
 
  private:
   /// Adds value*scale days (where scale comes from unit_) to dateCol. When
@@ -52,7 +54,7 @@ class DateAddFunction : public CudfFunction {
       cudf::column_view dateCol,
       std::optional<cudf::column_view> valueCol,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const;
+      cuda::mr::device_resource_ref mr) const;
 
   /// Adds value*scale months (where scale comes from unit_) to dateCol. When
   /// valueCol is empty, the literal value cached at construction time is used.
@@ -60,7 +62,7 @@ class DateAddFunction : public CudfFunction {
       cudf::column_view dateCol,
       std::optional<cudf::column_view> valueCol,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const;
+      cuda::mr::device_resource_ref mr) const;
 
   // Unit of the increment; one of {kDay, kWeek, kMonth, kQuarter, kYear}.
   functions::DateTimeUnit unit_{};

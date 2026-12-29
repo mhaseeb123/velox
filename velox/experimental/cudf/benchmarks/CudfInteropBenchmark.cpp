@@ -21,6 +21,8 @@
 
 #include <cudf/utilities/default_stream.hpp>
 
+#include <cuda/memory_resource>
+
 #include <folly/Benchmark.h>
 #include <folly/init/Init.h>
 
@@ -125,7 +127,7 @@ class CudfInteropBenchmark {
 
   std::shared_ptr<memory::MemoryPool> pool_;
   cuda::stream_ref stream = cudf::get_default_stream();
-  rmm::device_async_resource_ref mr = cudf::get_current_device_resource_ref();
+  cuda::mr::device_resource_ref mr = cudf::get_current_device_resource_ref();
 };
 
 size_t iters = 2000;

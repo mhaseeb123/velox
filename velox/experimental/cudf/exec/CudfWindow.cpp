@@ -43,6 +43,7 @@
 #include <cudf/types.hpp>
 #include <cudf/unary.hpp>
 
+#include <cuda/memory_resource>
 #include <nvtx3/nvtx3.hpp>
 
 #include <fmt/format.h>
@@ -183,7 +184,7 @@ cudf::rank_method toRankMethod(const std::string& name) {
 std::unique_ptr<cudf::column> makeConstantOnesColumn(
     cudf::size_type numRows,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto oneScalar =
       cudf::numeric_scalar<int64_t>(1, true, stream, withTempMr(mr));
   return cudf::make_column_from_scalar(
@@ -195,7 +196,7 @@ cudf::column_view makeCountStarInputColumn(
     cudf::size_type logicalRowCount,
     ColumnOrView& owner,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   if (sortedView.num_columns() > 0) {
     return sortedView.column(0);
   }
@@ -219,7 +220,7 @@ std::unique_ptr<cudf::column> computeGlobalAggregate(
     cudf::data_type resultType,
     cudf::size_type numRows,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   std::unique_ptr<cudf::scalar> resultScalar;
   if (baseName == "sum") {
     auto agg = cudf::make_sum_aggregation<cudf::reduce_aggregation>();
@@ -262,7 +263,7 @@ std::unique_ptr<cudf::column> computeFullPartitionAverage(
     const cudf::table_view& partitionKeys,
     cudf::column_view input,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   cudf::groupby::groupby grouper(
       partitionKeys,
       cudf::null_policy::INCLUDE,
@@ -298,7 +299,7 @@ std::unique_ptr<cudf::column> computeFullPartitionDecimalAverage(
     cudf::column_view inputColumn,
     const TypePtr& resultType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   VELOX_CHECK(
       inputColumn.type().id() == cudf::type_id::DECIMAL128,
       "DECIMAL AVG input must be widened to DECIMAL128 (type is {})",
@@ -918,7 +919,7 @@ void CudfWindow::computeRankColumnsBatch(
     cudf::groupby::groupby* rankGrouper,
     std::vector<std::unique_ptr<cudf::column>>& windowResultCols,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   if (pendingRanks.empty()) {
     return;
   }
@@ -1024,7 +1025,7 @@ std::unique_ptr<cudf::column> CudfWindow::computeLeadLagColumn(
     const core::WindowNode::Function& func,
     const std::string& baseName,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   VELOX_CHECK_LE(
       func.functionCall->inputs().size(),
       2,
@@ -1089,7 +1090,7 @@ std::unique_ptr<cudf::column> CudfWindow::invokeGroupedRollingWindow(
     std::unique_ptr<cudf::rolling_aggregation> agg,
     bool isFullPartition,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   // RANGE frames are handled by the batched grouped_range_rolling_window path
   // in doGetOutput (see toBatchRangeWindowTypes). canRunOnGPU only accepts
   // RANGE frames that path can express, so RANGE never reaches here.
@@ -1131,7 +1132,7 @@ std::unique_ptr<cudf::column> CudfWindow::computeNthValueColumn(
     const std::string& baseName,
     bool isFullPartition,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   auto nullPolicy = func.ignoreNulls ? cudf::null_policy::EXCLUDE
                                      : cudf::null_policy::INCLUDE;
 
@@ -1155,7 +1156,7 @@ std::unique_ptr<cudf::column> CudfWindow::computeAggregateColumn(
     const std::string& baseName,
     bool isCountStar,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   // The unpartitioned, sort-key-less full-partition case is already
   // dispatched to computeGlobalAggregate() directly from doGetOutput(), so
   // this is always reached with a non-trivial partition/rolling window.

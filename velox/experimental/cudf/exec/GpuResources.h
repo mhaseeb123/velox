@@ -19,7 +19,6 @@
 #include <cudf/detail/utilities/stream_pool.hpp>
 
 #include <rmm/mr/statistics_resource_adaptor.hpp>
-#include <rmm/resource_ref.hpp>
 
 #include <cuda/memory_resource>
 
@@ -29,9 +28,8 @@
 
 namespace facebook::velox::cudf_velox {
 
-extern std::optional<cuda::mr::any_resource<cuda::mr::device_accessible>> mr_;
-extern std::optional<cuda::mr::any_resource<cuda::mr::device_accessible>>
-    output_mr_;
+extern std::optional<cuda::mr::any_device_resource> mr_;
+extern std::optional<cuda::mr::any_device_resource> output_mr_;
 
 /// Statistics adaptors wrapping the main (and, if distinct, output) memory
 /// resources so that live-allocated GPU bytes can be reported.
@@ -42,7 +40,7 @@ extern std::optional<rmm::mr::statistics_resource_adaptor> statsMr_;
 extern std::optional<rmm::mr::statistics_resource_adaptor> outputStatsMr_;
 
 /// Returns the memory resource designated for output vector allocations.
-rmm::device_async_resource_ref get_output_mr();
+cuda::mr::device_resource_ref get_output_mr();
 
 /// Live bytes currently allocated through the cuDF/RMM memory resource(s), or
 /// -1 if cuDF is not registered. Counts the bytes callers hold rather than the
@@ -55,8 +53,9 @@ int64_t cudfAllocatedBytes();
 /// @param mode rmm::mr::pool_memory_resource mode.
 /// @param percent The initial percent of GPU memory to allocate for memory
 /// resource.
-[[nodiscard]] cuda::mr::any_resource<cuda::mr::device_accessible>
-createMemoryResource(std::string_view mode, int percent);
+[[nodiscard]] cuda::mr::any_device_resource createMemoryResource(
+    std::string_view mode,
+    int percent);
 
 /// Returns the global CUDA stream pool used by cudf.
 [[nodiscard]] cudf::detail::cuda_stream_pool& cudfGlobalStreamPool();

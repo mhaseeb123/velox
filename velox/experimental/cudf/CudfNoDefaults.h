@@ -22,7 +22,7 @@
 //
 // cudf public APIs declare defaults like:
 //   cuda::stream_ref stream = cudf::get_default_stream(),
-//   rmm::device_async_resource_ref mr = cudf::get_current_device_resource_ref()
+//   cuda::mr::device_resource_ref mr = cudf::get_current_device_resource_ref()
 //
 // When a call site omits stream or mr, the compiler generates a call to these
 // default getter functions. The __attribute__((error)) redeclarations below
@@ -39,7 +39,8 @@
 #include <cudf/utilities/memory_resource.hpp>
 
 #include <rmm/mr/per_device_resource.hpp>
-#include <rmm/resource_ref.hpp>
+
+#include <cuda/memory_resource>
 
 namespace cudf {
 
@@ -54,7 +55,7 @@ __attribute__((
 #pragma GCC diagnostic ignored "-Wattributes"
 __attribute__((
     error("cudf default memory resource argument used. Pass mr explicitly."),
-    noinline)) rmm::device_async_resource_ref get_current_device_resource_ref();
+    noinline)) cuda::mr::device_resource_ref get_current_device_resource_ref();
 #pragma GCC diagnostic pop
 
 #endif
@@ -68,13 +69,13 @@ namespace facebook::velox::cudf_velox {
 /// __attribute__((error)) redeclaration above by calling the underlying RMM
 /// function directly. Use this at call sites where you intentionally want
 /// the current default device memory resource.
-inline rmm::device_async_resource_ref get_temp_mr() {
+inline cuda::mr::device_resource_ref get_temp_mr() {
   return rmm::mr::get_current_device_resource_ref();
 }
 
 /// Returns memory resources that allocate results from 'mr' and temporaries
 /// from get_temp_mr().
-inline cudf::memory_resources withTempMr(rmm::device_async_resource_ref mr) {
+inline cudf::memory_resources withTempMr(cuda::mr::device_resource_ref mr) {
   return {mr, get_temp_mr()};
 }
 

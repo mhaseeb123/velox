@@ -25,6 +25,8 @@
 #include <cudf/datetime.hpp>
 #include <cudf/unary.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 using functions::DateTimeUnit;
@@ -114,7 +116,7 @@ DateTruncFunction::DateTruncFunction(
 ColumnOrView DateTruncFunction::eval(
     std::vector<ColumnOrView>& inputColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   VELOX_CHECK_EQ(inputColumns.size(), 1, "date_trunc expects one column input");
   auto inputCol = asView(inputColumns[0]);
   auto outputType = inputCol.type();

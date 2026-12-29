@@ -22,6 +22,7 @@
 #include <cudf/table/table.hpp>
 #include <cudf/types.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 namespace facebook::velox::cudf_velox {
@@ -42,7 +43,7 @@ std::unique_ptr<cudf::table> toCudfTable(
     const facebook::velox::RowVectorPtr& veloxTable,
     facebook::velox::memory::MemoryPool* pool,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr,
+    cuda::mr::device_resource_ref mr,
     std::optional<std::string> timestampTimeZone = std::nullopt);
 
 facebook::velox::RowVectorPtr toVeloxColumn(
@@ -50,7 +51,7 @@ facebook::velox::RowVectorPtr toVeloxColumn(
     facebook::velox::memory::MemoryPool* pool,
     std::string namePrefix,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 // Accepts a Velox TypePtr for recursive metadata construction.
 facebook::velox::RowVectorPtr toVeloxColumn(
@@ -59,14 +60,14 @@ facebook::velox::RowVectorPtr toVeloxColumn(
     const facebook::velox::RowTypePtr& outputType,
     std::string namePrefix,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 facebook::velox::RowVectorPtr toVeloxColumn(
     const cudf::table_view& table,
     facebook::velox::memory::MemoryPool* pool,
     const TypePtr& type,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 } // namespace with_arrow
 

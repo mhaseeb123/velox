@@ -26,6 +26,8 @@
 #include <cudf/column/column_factories.hpp>
 #include <cudf/unary.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 namespace prestosql {
@@ -82,7 +84,7 @@ DatePlusIntervalFunction::DatePlusIntervalFunction(
 ColumnOrView DatePlusIntervalFunction::eval(
     std::vector<ColumnOrView>& inputColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   auto dateCol = asView(inputColumns[0]);
 
   if (durationDaysLiteral_) {

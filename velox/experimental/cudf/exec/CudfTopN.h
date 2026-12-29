@@ -20,6 +20,8 @@
 
 #include "velox/exec/Operator.h"
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 class CudaEvent;
@@ -58,14 +60,14 @@ class CudfTopN : public CudfOperatorBase {
       std::vector<CudfVectorPtr> topNBatches,
       int32_t k,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   CudfVectorPtr getTopKBatch(CudfVectorPtr cudfInput, int32_t k);
   std::unique_ptr<cudf::table> getTopK(
       cudf::table_view const& values,
       int32_t k,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr);
+      cuda::mr::device_resource_ref mr);
 
   // As the inputs are added to TopN operator, we use topNBatches_
   // (a vector of CudfVectorPtrs) to keep track of the topN rows of each input.

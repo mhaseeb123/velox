@@ -20,6 +20,8 @@
 
 #include <cudf/binaryop.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox::sparksql {
 
 DateAddFunction::DateAddFunction(
@@ -39,7 +41,7 @@ DateAddFunction::DateAddFunction(
 ColumnOrView DateAddFunction::eval(
     std::vector<ColumnOrView>& inputColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   auto inputCol = asView(inputColumns[0]);
   return cudf::binary_operation(
       inputCol,

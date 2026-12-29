@@ -28,6 +28,7 @@
 #include <cudf/strings/utilities.hpp>
 
 #include <cuda/buffer>
+#include <cuda/memory_resource>
 
 #include <limits>
 
@@ -37,7 +38,7 @@ DecimalSumStateColumns reduceDecimal64SumCount(
     const cudf::column_view& input,
     numeric::scale_type outputScale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   DecimalSumStateColumns result;
   auto const sumMaskState = input.size() == input.null_count()
       ? cudf::mask_state::ALL_NULL
@@ -67,7 +68,7 @@ DecimalSumStateColumns deserializeDecimalSumState(
     const cudf::column_view& stateCol,
     int32_t scale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   VELOX_CHECK(
       stateCol.type().id() == cudf::type_id::STRING,
       "Decimal sum state requires STRING/VARBINARY column (type is {})",
@@ -177,7 +178,7 @@ std::unique_ptr<cudf::column> serializeDecimalSumState(
     const cudf::column_view& sumCol,
     const cudf::column_view& countCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   VELOX_CHECK(
       countCol.type().id() == cudf::type_id::INT64,
       "Decimal sum state requires INT64 count column (type is {})",
@@ -263,7 +264,7 @@ std::unique_ptr<cudf::column> computeDecimalAverage(
     const cudf::column_view& sumCol,
     const cudf::column_view& countCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   VELOX_CHECK(
       countCol.type().id() == cudf::type_id::INT64,
       "Decimal average requires INT64 count column (type is {})",

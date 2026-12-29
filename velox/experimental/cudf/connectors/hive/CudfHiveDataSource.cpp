@@ -49,6 +49,8 @@
 #include <cudf/scalar/scalar.hpp>
 #include <cudf/stream_compaction.hpp>
 
+#include <cuda/memory_resource>
+
 #include <algorithm>
 #include <limits>
 #include <span>
@@ -1233,7 +1235,7 @@ std::vector<std::unique_ptr<cudf::column>>
 CudfHiveDataSource::makePartitionKeyColumns(
     cudf::size_type numRows,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) const {
+    cuda::mr::device_resource_ref mr) const {
   VELOX_CHECK_EQ(
       partitionKeyScalars_.size(),
       partitionKeyNames_.size(),

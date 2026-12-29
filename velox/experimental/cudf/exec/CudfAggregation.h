@@ -23,6 +23,8 @@
 
 #include <cudf/copying.hpp>
 
+#include <cuda/memory_resource>
+
 #include <optional>
 #include <string_view>
 
@@ -122,7 +124,7 @@ std::unique_ptr<cudf::column> applyMask(
     cudf::column_view values,
     cudf::column_view mask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 // Materializes the masked raw-input value column for an aggregate: when
 // 'maskIndex' is set, returns applyMask(values, mask); when it is unset,
@@ -135,7 +137,7 @@ std::unique_ptr<cudf::column> materializeMaskedColumn(
     uint32_t inputIndex,
     std::optional<uint32_t> maskIndex,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 // Returns a BOOL8 column whose validity is exactly "mask is true": a true entry
 // is valid, a false or null entry is null. Counting valid entries (COUNT_VALID)
@@ -144,7 +146,7 @@ std::unique_ptr<cudf::column> materializeMaskedColumn(
 std::unique_ptr<cudf::column> maskToValidityColumn(
     cudf::column_view mask,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 // Result of buildAggregationInputChannels: a channel permutation that places
 // grouping keys first, followed by aggregate input columns in aggregate order,

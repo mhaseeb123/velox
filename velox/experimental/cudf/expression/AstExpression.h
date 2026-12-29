@@ -20,6 +20,8 @@
 
 #include <cudf/ast/expressions.hpp>
 
+#include <cuda/memory_resource>
+
 namespace facebook::velox::cudf_velox {
 
 const std::string kAstEvaluatorName = "ast";
@@ -60,7 +62,7 @@ class ASTExpression : public CudfExpression {
   ColumnOrView eval(
       std::vector<cudf::column_view> inputColumnViews,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr,
+      cuda::mr::device_resource_ref mr,
       bool finalize = false) override;
 
   void close() override;

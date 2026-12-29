@@ -44,6 +44,7 @@
 #include <cudf/utilities/error.hpp>
 
 #include <cuda/buffer>
+#include <cuda/memory_resource>
 
 namespace {
 
@@ -79,7 +80,7 @@ using facebook::velox::cudf_velox::withTempMr;
         TypePtr const& outputType,                                             \
         vector_size_t /* inputRowCount */,                                     \
         cuda::stream_ref stream,                                               \
-        rmm::device_async_resource_ref mr) override {                          \
+        cuda::mr::device_resource_ref mr) override {                           \
       auto const aggRequest =                                                  \
           cudf::make_##name##_aggregation<cudf::reduce_aggregation>();         \
       auto const cudfOutputType = cudf_velox::veloxToCudfDataType(outputType); \
@@ -117,7 +118,7 @@ struct ReduceCountAggregator : ReduceAggregator {
       TypePtr const& outputType,
       vector_size_t inputRowCount,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) override {
+      cuda::mr::device_resource_ref mr) override {
     if (exec::isRawInput(step)) {
       int64_t count;
       switch (inputKind_) {
@@ -203,7 +204,7 @@ std::unique_ptr<cudf::column> makeMeanState(
     std::unique_ptr<cudf::column> count,
     bool isNull,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto children = std::vector<std::unique_ptr<cudf::column>>();
   children.push_back(std::move(sum));
   children.push_back(std::move(count));
@@ -234,7 +235,7 @@ struct ReduceMeanAggregator : ReduceAggregator {
       TypePtr const& outputType,
       vector_size_t /* inputRowCount */,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) override {
+      cuda::mr::device_resource_ref mr) override {
     // Null-inject masked rows so the mean, the sum and the valid-row count
     // skip them.
     auto const injected = cudf_velox::materializeMaskedColumn(
@@ -336,7 +337,7 @@ cudf_velox::DecimalSumStateColumns makeSumCountColumns(
     cudf::scalar const& sumScalar,
     cudf::scalar const& countScalar,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   cudf_velox::DecimalSumStateColumns cols;
   cols.sum =
       cudf::make_column_from_scalar(sumScalar, 1, stream, withTempMr(mr));
@@ -348,7 +349,7 @@ cudf_velox::DecimalSumStateColumns makeSumCountColumns(
 cudf_velox::DecimalSumStateColumns reduceRawDecimalSumCount(
     cudf::column_view inputCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   if (inputCol.type().id() == cudf::type_id::DECIMAL64) {
     return cudf_velox::reduceDecimal64SumCount(
         inputCol, numeric::scale_type{inputCol.type().scale()}, stream, mr);
@@ -370,7 +371,7 @@ cudf_velox::DecimalSumStateColumns reduceRawDecimalSumCount(
 std::unique_ptr<cudf::column> partialDecimalSumCountToSerializedString(
     cudf::column_view inputCol,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto cols = reduceRawDecimalSumCount(inputCol, stream, mr);
   return serializeDecimalPartialOrIntermediateState(
       std::move(cols.sum), std::move(cols.count), stream, mr);
@@ -385,7 +386,7 @@ cudf_velox::DecimalSumStateColumns mergeSerializedDecimalSumState(
     cudf::column_view inputCol,
     int32_t scale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto const sumAgg = cudf::make_sum_aggregation<cudf::reduce_aggregation>();
   auto sumAndCount = cudf_velox::deserializeDecimalSumState(
       inputCol, scale, stream, get_temp_mr());
@@ -408,7 +409,7 @@ std::unique_ptr<cudf::column> intermediateDecimalMergeSerializedString(
     cudf::column_view inputCol,
     int32_t scale,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto merged = mergeSerializedDecimalSumState(inputCol, scale, stream, mr);
   return serializeDecimalPartialOrIntermediateState(
       std::move(merged.sum), std::move(merged.count), stream, mr);
@@ -419,7 +420,7 @@ std::unique_ptr<cudf::column> finalDecimalAvgFromSerializedString(
     int32_t scale,
     TypePtr const& resultType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto merged = mergeSerializedDecimalSumState(inputCol, scale, stream, mr);
   return finalizeDecimalAverage(
       std::move(merged.sum), std::move(merged.count), resultType, stream, mr);
@@ -429,7 +430,7 @@ std::unique_ptr<cudf::column> singleDecimalAvgFromRawColumn(
     cudf::column_view inputCol,
     TypePtr const& resultType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto cols = reduceRawDecimalSumCount(inputCol, stream, mr);
   return finalizeDecimalAverage(
       std::move(cols.sum), std::move(cols.count), resultType, stream, mr);
@@ -439,7 +440,7 @@ std::unique_ptr<cudf::column> singleOrRawDecimalSumWithCast(
     cudf::column_view inputCol,
     TypePtr const& outputType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto const cudfOutType = cudf_velox::veloxToCudfDataType(outputType);
   if (inputCol.type().id() == cudf::type_id::DECIMAL64 &&
       cudfOutType.id() == cudf::type_id::DECIMAL128) {
@@ -463,7 +464,7 @@ std::unique_ptr<cudf::column> reduceIntermediateDecimalFromSerializedColumn(
     cudf::column_view inputCol,
     TypePtr const& outputType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   validateIntermediateColumnType(inputCol);
   // outputType here could be DECIMAL or VARBINARY
   auto scale = outputType->isDecimal()
@@ -476,7 +477,7 @@ std::unique_ptr<cudf::column> reduceFinalDecimalSumFromSerializedColumn(
     cudf::column_view inputCol,
     TypePtr const& outputType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   validateIntermediateColumnType(inputCol);
   auto scale = getDecimalPrecisionScale(*outputType).second;
   auto sumAndCount = cudf_velox::deserializeDecimalSumState(
@@ -489,7 +490,7 @@ std::unique_ptr<cudf::column> reduceFinalDecimalAvgFromSerializedColumn(
     cudf::column_view inputCol,
     TypePtr const& outputType,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   validateIntermediateColumnType(inputCol);
   auto scale = getDecimalPrecisionScale(*outputType).second;
   return finalDecimalAvgFromSerializedString(
@@ -514,7 +515,7 @@ struct ReduceDecimalSumAggregator : ReduceAggregator {
       TypePtr const& outputType,
       vector_size_t /* inputRowCount */,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) override {
+      cuda::mr::device_resource_ref mr) override {
     // Mask applies only at raw-input steps (kSingle/kPartial), where maskIndex
     // is set. Null-inject masked rows so cuDF's null-excluding sum and count
     // honor the mask; the injected column owns the lifetime through doReduce.
@@ -553,7 +554,7 @@ struct ReduceDecimalAvgAggregator : ReduceAggregator {
       TypePtr const& outputType,
       vector_size_t /* inputRowCount */,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) override {
+      cuda::mr::device_resource_ref mr) override {
     // The sum and count behind the average must skip masked rows.
     auto const injected = cudf_velox::materializeMaskedColumn(
         input, inputIndex, maskIndex, stream, get_temp_mr());
@@ -584,7 +585,7 @@ struct ReduceDecimalAvgAggregator : ReduceAggregator {
 std::unique_ptr<cudf::column> makeEstimateColumn(
     const cudf::approx_distinct_count& sketch,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   auto const estimate = sketch.estimate(stream);
   return cudf::make_column_from_scalar(
       cudf::numeric_scalar<int64_t>(
@@ -621,7 +622,7 @@ struct ApproxDistinctAggregator : ReduceAggregator {
       TypePtr const& outputType,
       vector_size_t /* inputRowCount */,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) override {
+      cuda::mr::device_resource_ref mr) override {
     if (exec::isRawInput(step)) {
       return doRawReduce(input, stream, mr);
     } else if (step == core::AggregationNode::Step::kIntermediate) {
@@ -635,7 +636,7 @@ struct ApproxDistinctAggregator : ReduceAggregator {
   std::unique_ptr<cudf::column> makeSketchColumn(
       cuda::std::span<cuda::std::byte const> sketch_bytes,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     auto sketch_size = static_cast<cudf::size_type>(sketch_bytes.size());
 
     cudf::size_type offsets[2] = {0, sketch_size};
@@ -746,7 +747,7 @@ struct ApproxDistinctAggregator : ReduceAggregator {
   std::unique_ptr<cudf::column> doRawReduce(
       cudf::table_view const& input,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     // Null-inject masked rows so the sketch skips them. 'inputTable' views
     // 'injected'.
     auto const injected = cudf_velox::materializeMaskedColumn(
@@ -766,7 +767,7 @@ struct ApproxDistinctAggregator : ReduceAggregator {
   std::unique_ptr<cudf::column> doIntermediateReduce(
       cudf::table_view const& input,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     auto sketch_column = input.column(inputIndex);
 
     if (sketch_column.size() == 0) {
@@ -784,7 +785,7 @@ struct ApproxDistinctAggregator : ReduceAggregator {
   std::unique_ptr<cudf::column> doFinalReduce(
       cudf::table_view const& input,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) {
+      cuda::mr::device_resource_ref mr) {
     auto sketch_column = input.column(inputIndex);
 
     if (sketch_column.size() == 0) {
@@ -979,7 +980,7 @@ void CudfReduce::doAddInput(RowVectorPtr input) {
 CudfVectorPtr CudfReduce::doGlobalAggregation(
     cudf::table_view tableView,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr) {
+    cuda::mr::device_resource_ref mr) {
   std::vector<std::unique_ptr<cudf::column>> resultColumns;
   resultColumns.reserve(aggregators_.size());
   for (auto i = 0; i < aggregators_.size(); i++) {

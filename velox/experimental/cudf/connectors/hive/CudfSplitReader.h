@@ -37,6 +37,8 @@
 #include <cudf/io/parquet_schema.hpp>
 #include <cudf/io/types.hpp>
 
+#include <cuda/memory_resource>
+
 #include <optional>
 #include <span>
 #include <string>
@@ -59,7 +61,7 @@ std::unique_ptr<cudf::table> castDecimalColumnsToVeloxTypes(
     std::span<const TypePtr> columnTypes,
     size_t numPrependedColumns,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 /// Returns the type a TIMESTAMP constant takes to match the split reader's
 /// timestamp columns: the session's timestamp type setting, or the connector's
@@ -178,7 +180,7 @@ class CudfSplitReader : public NvtxHelper {
   virtual cudf::ast::expression const* pushdownFilter() const;
 
   // Determine the output memory resource for the cuDF reader.
-  virtual rmm::device_async_resource_ref determineCudfMemoryResource() const;
+  virtual cuda::mr::device_resource_ref determineCudfMemoryResource() const;
 
   // Read the next table chunk from the parquet reader. Returns nullopt when no
   // more data. All read decimals, including nested,filter-only and
@@ -320,7 +322,7 @@ class CudfSplitReader : public NvtxHelper {
 
   // Wait for the column chunks of the current pass, fetching them first if
   // that has not started yet, and set up its chunked read.
-  void setupChunkingForCurrentPass(rmm::device_async_resource_ref mr);
+  void setupChunkingForCurrentPass(cuda::mr::device_resource_ref mr);
 
   // Wait for any reads of the current pass, then release its column chunk data.
   void releaseCurrentPassData();

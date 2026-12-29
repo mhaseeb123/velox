@@ -21,6 +21,7 @@
 #include <cudf/scalar/scalar.hpp>
 #include <cudf/types.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <cstdint>
@@ -51,7 +52,7 @@ decimalBinaryOperationWithOverflow(
     cudf::data_type outputType,
     int32_t outputPrecision,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 std::pair<std::unique_ptr<cudf::column>, DecimalBinaryOpStatus>
 decimalBinaryOperationWithOverflow(
@@ -61,7 +62,7 @@ decimalBinaryOperationWithOverflow(
     cudf::data_type outputType,
     int32_t outputPrecision,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 std::pair<std::unique_ptr<cudf::column>, DecimalBinaryOpStatus>
 decimalBinaryOperationWithOverflow(
@@ -71,7 +72,7 @@ decimalBinaryOperationWithOverflow(
     cudf::data_type outputType,
     int32_t outputPrecision,
     cuda::stream_ref stream,
-    rmm::device_async_resource_ref mr);
+    cuda::mr::device_resource_ref mr);
 
 namespace detail {
 

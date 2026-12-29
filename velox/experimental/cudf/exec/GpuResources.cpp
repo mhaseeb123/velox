@@ -30,6 +30,7 @@
 #include <rmm/mr/pool_memory_resource.hpp>
 #include <rmm/mr/prefetch_resource_adaptor.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda_runtime.h>
 
 #include <common/base/Exceptions.h>
@@ -39,7 +40,7 @@
 
 namespace facebook::velox::cudf_velox {
 
-cuda::mr::any_resource<cuda::mr::device_accessible> createMemoryResource(
+cuda::mr::any_device_resource createMemoryResource(
     std::string_view mode,
     int percent) {
   if (mode == "cuda") {
@@ -133,12 +134,12 @@ cuda::stream_ref getDefaultStreamForCurrentThread() {
   return cudf::get_default_stream(cudf::allow_default_stream);
 }
 
-std::optional<cuda::mr::any_resource<cuda::mr::device_accessible>> mr_;
-std::optional<cuda::mr::any_resource<cuda::mr::device_accessible>> output_mr_;
+std::optional<cuda::mr::any_device_resource> mr_;
+std::optional<cuda::mr::any_device_resource> output_mr_;
 std::optional<rmm::mr::statistics_resource_adaptor> statsMr_;
 std::optional<rmm::mr::statistics_resource_adaptor> outputStatsMr_;
 
-rmm::device_async_resource_ref get_output_mr() {
+cuda::mr::device_resource_ref get_output_mr() {
   return output_mr_.value();
 }
 

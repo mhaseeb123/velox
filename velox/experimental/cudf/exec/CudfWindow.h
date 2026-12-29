@@ -27,6 +27,7 @@
 #include <cudf/table/table.hpp>
 #include <cudf/types.hpp>
 
+#include <cuda/memory_resource>
 #include <cuda/stream>
 
 #include <memory>
@@ -111,7 +112,7 @@ class CudfWindow : public CudfOperatorBase {
       cudf::groupby::groupby* rankGrouper,
       std::vector<std::unique_ptr<cudf::column>>& windowResultCols,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const;
+      cuda::mr::device_resource_ref mr) const;
 
   std::unique_ptr<cudf::column> computeLeadLagColumn(
       const cudf::table_view& partKeys,
@@ -119,7 +120,7 @@ class CudfWindow : public CudfOperatorBase {
       const core::WindowNode::Function& func,
       const std::string& baseName,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const;
+      cuda::mr::device_resource_ref mr) const;
 
   // Compute first_value or last_value via cudf rolling window APIs.
   std::unique_ptr<cudf::column> computeNthValueColumn(
@@ -129,7 +130,7 @@ class CudfWindow : public CudfOperatorBase {
       const std::string& baseName,
       bool isFullPartition,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const;
+      cuda::mr::device_resource_ref mr) const;
 
   // Compute aggregate window functions (sum, min, max, count, avg)
   // with frame bounds from the WindowNode.
@@ -140,7 +141,7 @@ class CudfWindow : public CudfOperatorBase {
       const std::string& baseName,
       bool isCountStar,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const;
+      cuda::mr::device_resource_ref mr) const;
 
   // Dispatch ROWS window frames to grouped_rolling_window. RANGE frames are
   // handled separately by the batched grouped_range_rolling_window path.
@@ -151,7 +152,7 @@ class CudfWindow : public CudfOperatorBase {
       std::unique_ptr<cudf::rolling_aggregation> agg,
       bool isFullPartition,
       cuda::stream_ref stream,
-      rmm::device_async_resource_ref mr) const;
+      cuda::mr::device_resource_ref mr) const;
 
   std::shared_ptr<const core::WindowNode> windowNode_;
   const RowTypePtr inputRowType_;
