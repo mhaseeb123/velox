@@ -70,6 +70,7 @@
 #include <cudf/table/table.hpp>
 #include <cudf/transform.hpp>
 #include <cudf/types.hpp>
+#include <cudf/udf.hpp>
 #include <cudf/unary.hpp>
 #include <cudf/utilities/error.hpp>
 #include <cudf/utilities/traits.hpp>
@@ -475,7 +476,8 @@ constexpr std::string_view kFloatingPointCastTrimCharacters{
 // must trim Unicode whitespace once the CPU does. Writes the value and whether
 // the string is one. makePrestoIntegralUdf() defines T and kMax ahead of it.
 constexpr std::string_view kPrestoIntegralUdf = R"***(
-__device__ void presto_integral(T* value, bool* valid, cudf::string_view s) {
+extern "C" __device__ cudf::errc presto_integral(
+    T* value, bool* valid, cudf::string_view s) {
   unsigned char const* d = reinterpret_cast<unsigned char const*>(s.data());
   int n = s.size_bytes();
   int i = 0;
@@ -509,6 +511,7 @@ __device__ void presto_integral(T* value, bool* valid, cudf::string_view s) {
   *value = !ok ? T{0}
       : negative ? static_cast<T>(0ULL - magnitude)
                  : static_cast<T>(magnitude);
+  return cudf::errc::SUCCESS;
 }
 )***";
 
@@ -540,7 +543,10 @@ std::string makePrestoIntegralUdf(cudf::data_type type) {
           static_cast<int32_t>(type.id()));
   }
   return fmt::format(
-      "using T = {};\nconstexpr unsigned long long kMax = {}ULL;\n{}",
+      "#include <cudf/udf_includes.hpp>\n"
+      "#pragma nv_hdrstop\n"
+      "using T = {};\n"
+      "constexpr unsigned long long kMax = {}ULL;\n{}",
       typeName,
       max,
       kPrestoIntegralUdf);
@@ -552,7 +558,10 @@ std::string makePrestoIntegralUdf(cudf::data_type type) {
 // fraction or a fraction alone, then an optional exponent with digits; or NaN
 // or Infinity in exactly that case.
 constexpr const char* kPrestoFloatingPointValidUdf = R"***(
-__device__ void presto_floating_point_valid(bool* valid, cudf::string_view s) {
+#include <cudf/udf_includes.hpp>
+#pragma nv_hdrstop
+extern "C" __device__ cudf::errc presto_floating_point_valid(
+    bool* valid, cudf::string_view s) {
   unsigned char const* d = reinterpret_cast<unsigned char const*>(s.data());
   int n = s.size_bytes();
   int i = 0;
@@ -571,13 +580,13 @@ __device__ void presto_floating_point_valid(bool* valid, cudf::string_view s) {
   int const rest = n - i;
   if (rest == 3 && d[i] == 'N' && d[i + 1] == 'a' && d[i + 2] == 'N') {
     *valid = true;
-    return;
+    return cudf::errc::SUCCESS;
   }
   if (rest == 8 && d[i] == 'I' && d[i + 1] == 'n' && d[i + 2] == 'f' &&
       d[i + 3] == 'i' && d[i + 4] == 'n' && d[i + 5] == 'i' &&
       d[i + 6] == 't' && d[i + 7] == 'y') {
     *valid = true;
-    return;
+    return cudf::errc::SUCCESS;
   }
   int digits = 0;
   for (; i < n && d[i] >= '0' && d[i] <= '9'; ++i) {
@@ -590,7 +599,7 @@ __device__ void presto_floating_point_valid(bool* valid, cudf::string_view s) {
   }
   if (digits == 0) {
     *valid = false;
-    return;
+    return cudf::errc::SUCCESS;
   }
   if (i < n && (d[i] == 'e' || d[i] == 'E')) {
     ++i;
@@ -603,10 +612,11 @@ __device__ void presto_floating_point_valid(bool* valid, cudf::string_view s) {
     }
     if (exponentDigits == 0) {
       *valid = false;
-      return;
+      return cudf::errc::SUCCESS;
     }
   }
   *valid = i == n;
+  return cudf::errc::SUCCESS;
 }
 )***";
 
@@ -614,7 +624,10 @@ __device__ void presto_floating_point_valid(bool* valid, cudf::string_view s) {
 // (util::castToBoolean()): t, f, 1, 0, true and false in any case, with
 // nothing trimmed. Writes the value and whether the string is one.
 constexpr const char* kPrestoBooleanUdf = R"***(
-__device__ void presto_boolean(bool* value, bool* valid, cudf::string_view s) {
+#include <cudf/udf_includes.hpp>
+#pragma nv_hdrstop
+extern "C" __device__ cudf::errc presto_boolean(
+    bool* value, bool* valid, cudf::string_view s) {
   unsigned char const* d = reinterpret_cast<unsigned char const*>(s.data());
   int const n = s.size_bytes();
   auto lower = [](unsigned char c) {
@@ -626,28 +639,29 @@ __device__ void presto_boolean(bool* value, bool* valid, cudf::string_view s) {
     if (c == 't' || c == '1') {
       *value = true;
       *valid = true;
-      return;
+      return cudf::errc::SUCCESS;
     }
     if (c == 'f' || c == '0') {
       *value = false;
       *valid = true;
-      return;
+      return cudf::errc::SUCCESS;
     }
   } else if (
       n == 4 && lower(d[0]) == 't' && lower(d[1]) == 'r' &&
       lower(d[2]) == 'u' && lower(d[3]) == 'e') {
     *value = true;
     *valid = true;
-    return;
+    return cudf::errc::SUCCESS;
   } else if (
       n == 5 && lower(d[0]) == 'f' && lower(d[1]) == 'a' &&
       lower(d[2]) == 'l' && lower(d[3]) == 's' && lower(d[4]) == 'e') {
     *value = false;
     *valid = true;
-    return;
+    return cudf::errc::SUCCESS;
   }
   *value = false;
   *valid = false;
+  return cudf::errc::SUCCESS;
 }
 )***";
 
@@ -792,7 +806,7 @@ YearRange yearRangeOf(cudf::column_view input, cuda::stream_ref stream) {
 // civil_from_days) but in 64-bit arithmetic, since cuda::std::chrono::year
 // holds 16 bits. makeYearUdf() defines T, the timestamp type, ahead of it.
 constexpr std::string_view kYearUdf = R"***(
-__device__ void velox_year(int32_t* year, T timestamp) {
+extern "C" __device__ cudf::errc velox_year(int32_t* year, T timestamp) {
   using Days = cuda::std::chrono::duration<int64_t, cuda::std::ratio<86400>>;
   const int64_t days =
       cuda::std::chrono::floor<Days>(timestamp.time_since_epoch()).count();
@@ -804,12 +818,18 @@ __device__ void velox_year(int32_t* year, T timestamp) {
   const int64_t mp = (5 * doy + 2) / 153;
   const int64_t month = mp < 10 ? mp + 3 : mp - 9;
   *year = static_cast<int32_t>(yoe + era * 400 + (month <= 2 ? 1 : 0));
+  return cudf::errc::SUCCESS;
 }
 )***";
 
 // Returns kYearUdf for the timestamp 'type', with T defined ahead of it.
 std::string makeYearUdf(cudf::data_type type) {
-  return fmt::format("using T = {};\n{}", cudf::type_to_name(type), kYearUdf);
+  return fmt::format(
+      "#include <cudf/udf_includes.hpp>\n"
+      "#pragma nv_hdrstop\n"
+      "using T = {};\n{}",
+      cudf::type_to_name(type),
+      kYearUdf);
 }
 
 // Returns the year of each row of the timestamp column 'input' as INT32, with
@@ -822,12 +842,12 @@ std::unique_ptr<cudf::column> yearsOf(
   const cudf::transform_output outputs[] = {
       {cudf::data_type{cudf::type_id::INT32},
        cudf::output_nullability::PRESERVE}};
+  const auto source = makeYearUdf(input.type());
+  const auto fragment = cudf::compile_cuda_to_lto_ir(source.c_str());
+  const auto fragmentView = fragment.view();
   return std::move(
       cudf::transform(
-          makeYearUdf(input.type()),
-          cudf::udf_source_type::CUDA,
-          cudf::null_aware::NO,
-          std::nullopt,
+          cudf::transform_udf{"velox_year", {&fragmentView, 1}},
           inputs,
           outputs,
           {},
@@ -984,7 +1004,8 @@ class CastFunction : public CudfFunction {
   // per entry of 'outputTypes', over the rows of 'input', allocating every
   // output from 'mr'. A null row stays null in every output.
   static std::vector<std::unique_ptr<cudf::column>> transformStrings(
-      const std::string& udf,
+      std::string_view symbol,
+      const char* udf,
       cudf::column_view input,
       std::initializer_list<cudf::data_type> outputTypes,
       cuda::stream_ref stream,
@@ -995,11 +1016,10 @@ class CastFunction : public CudfFunction {
     for (const auto type : outputTypes) {
       outputs.push_back({type, cudf::output_nullability::PRESERVE});
     }
+    const auto fragment = cudf::compile_cuda_to_lto_ir(udf);
+    const auto fragmentView = fragment.view();
     return cudf::transform(
-               udf,
-               cudf::udf_source_type::CUDA,
-               cudf::null_aware::NO,
-               std::nullopt,
+               cudf::transform_udf{symbol, {&fragmentView, 1}},
                inputs,
                outputs,
                {},
@@ -1026,16 +1046,25 @@ class CastFunction : public CudfFunction {
     std::unique_ptr<cudf::column> values;
     if (cudf::is_boolean(targetCudfType_)) {
       auto columns = transformStrings(
-          kPrestoBooleanUdf, input, {boolType, boolType}, stream, mr);
+          "presto_boolean",
+          kPrestoBooleanUdf,
+          input,
+          {boolType, boolType},
+          stream,
+          mr);
       values = std::move(columns[0]);
       valid = std::move(columns[1]);
     } else if (cudf::is_floating_point(targetCudfType_)) {
       // TODO: Validate, trim and parse the strings in one kernel
       // (https://github.com/facebookincubator/velox/issues/19749).
-      valid = std::move(
-          transformStrings(
-              kPrestoFloatingPointValidUdf, input, {boolType}, stream, tempMr)
-              .front());
+      valid = std::move(transformStrings(
+                            "presto_floating_point_valid",
+                            kPrestoFloatingPointValidUdf,
+                            input,
+                            {boolType},
+                            stream,
+                            tempMr)
+                            .front());
       // cudf::strings::to_floats() parses the trimmed string. It scales the
       // digits by a power of ten in double arithmetic, which is exact for a
       // significand of at most 15 digits scaled by at most 10^22 when exp10()
@@ -1059,7 +1088,12 @@ class CastFunction : public CudfFunction {
           cudf::memory_resources{mr, tempMr});
     } else {
       auto columns = transformStrings(
-          integralUdf_, input, {targetCudfType_, boolType}, stream, mr);
+          "presto_integral",
+          integralUdf_.c_str(),
+          input,
+          {targetCudfType_, boolType},
+          stream,
+          mr);
       values = std::move(columns[0]);
       valid = std::move(columns[1]);
     }
@@ -1202,17 +1236,19 @@ class RoundFunction : public CudfFunction {
       // round(double, scale) (e.g. round(2.675, 2) == 2.68) by relying on the
       // same `round(x * factor) / factor` trick.
       static constexpr char const* kUdf = R"***(
-__device__ void velox_round_double(
+#include <cudf/udf_includes.hpp>
+#pragma nv_hdrstop
+extern "C" __device__ cudf::errc velox_round_double(
     double* out, double number, int decimals, double factor) {
-  if (!isfinite(number)) { *out = number; return; }
-  if (decimals == 0) { *out = round(number); return; }
+  if (!isfinite(number)) { *out = number; return cudf::errc::SUCCESS; }
+  if (decimals == 0) { *out = round(number); return cudf::errc::SUCCESS; }
   if (decimals < 0) {
     *out = round(number * factor) / factor;
-    return;
+    return cudf::errc::SUCCESS;
   }
   const double truncated = trunc(number);
   const double fraction = number - truncated;
-  if (fraction == 0.0) { *out = number; return; }
+  if (fraction == 0.0) { *out = number; return cudf::errc::SUCCESS; }
   const double scaled = number * factor;
   // 2^52 is the reciprocal of DOUBLE epsilon.
   if (isfinite(factor) && fabs(scaled) >= 0x1p52) {
@@ -1221,17 +1257,18 @@ __device__ void velox_round_double(
         number - __longlong_as_double(__double_as_longlong(number) - 1));
     if (spacing * factor > 1) {
       *out = number;
-      return;
+      return cudf::errc::SUCCESS;
     }
   }
   // Threshold matches Velox CPU: for small magnitudes the factor-multiply
   // path has less precision loss than the truncate + fraction path.
   if (fabs(number) < 17592186044415.0) {
     *out = round(scaled) / factor;
-    return;
+    return cudf::errc::SUCCESS;
   }
   const double roundedFractions = round(fraction * factor) / factor;
   *out = truncated + roundedFractions;
+  return cudf::errc::SUCCESS;
 }
 )***";
 
@@ -1260,11 +1297,10 @@ __device__ void velox_round_double(
           cudf::data_type{cudf::type_id::FLOAT64},
           cudf::output_nullability::PRESERVE,
       }};
+      const auto fragment = cudf::compile_cuda_to_lto_ir(kUdf);
+      const auto fragmentView = fragment.view();
       auto transformed = cudf::transform(
-          kUdf,
-          cudf::udf_source_type::CUDA,
-          cudf::null_aware::NO,
-          std::nullopt,
+          cudf::transform_udf{"velox_round_double", {&fragmentView, 1}},
           transformInputs,
           transformOutputs,
           {},

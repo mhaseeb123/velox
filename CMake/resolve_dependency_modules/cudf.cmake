@@ -19,22 +19,22 @@ cmake_minimum_required(VERSION 4.3)
 
 include("${CMAKE_CURRENT_LIST_DIR}/rapids-cmake-source.cmake")
 
-# rmm commit 93891c0 from 2026-12-15 (main branch)
+# rmm commit 6618fa6 from 2026-12-18 (main branch)
 set(VELOX_rmm_VERSION 27.02)
-set(VELOX_rmm_COMMIT 93891c09ec84bbf947eb52eef2a1803d57ef562f)
+set(VELOX_rmm_COMMIT 6618fa64c152afea299242ffc8a853d776b2fc6b)
 set(
   VELOX_rmm_BUILD_SHA256_CHECKSUM
-  4d4236b367f1f1ef468b10a4b1f6169a2dce5c6996bef1f69b30e6f3e757b49a
+  2a4cef42b876bcafe8b40dbeffa182c6f830c2eec3dc2c0fe65c7e01ee80a682
 )
 set(VELOX_rmm_SOURCE_URL "https://github.com/rapidsai/rmm/archive/${VELOX_rmm_COMMIT}.tar.gz")
 velox_resolve_dependency_url(rmm)
 
-# kvikio commit 958af96 from 2026-12-16 (main branch)
+# kvikio commit e4bd3f9 from 2026-12-17 (main branch)
 set(VELOX_kvikio_VERSION 27.02)
-set(VELOX_kvikio_COMMIT 958af96f54718488e8043c97881a1194205fabce)
+set(VELOX_kvikio_COMMIT e4bd3f9ddb3b946f998429ba704696a72be5d0dc)
 set(
   VELOX_kvikio_BUILD_SHA256_CHECKSUM
-  2f8796707ac1c69334d075e9f607abd80aae0ef2e73c912125cd63157357fb21
+  850cab26630a64e5d590f37c61f771b66ca2befed4c02bbf6018d95e13b2f886
 )
 set(
   VELOX_kvikio_SOURCE_URL
@@ -42,12 +42,12 @@ set(
 )
 velox_resolve_dependency_url(kvikio)
 
-# cudf commit db4ec02 from 2026-12-16 (main branch)
+# cudf commit e92028c from 2026-12-29 (main branch)
 set(VELOX_cudf_VERSION 27.02 CACHE STRING "cudf version")
-set(VELOX_cudf_COMMIT db4ec02b60e79dcba0caba3f0a711be7e6c59426)
+set(VELOX_cudf_COMMIT e92028c8df0bbf4a56e70b0eff2ac42de1e9eeac)
 set(
   VELOX_cudf_BUILD_SHA256_CHECKSUM
-  134e262af68f46066bed4356ec6dc276d4cad0790662a229e66adaafaa3c509b
+  fef16bccd5cdb190d905114739b633e21d354008bb77e75cbd09edf0c010d2b3
 )
 set(VELOX_cudf_SOURCE_URL "https://github.com/rapidsai/cudf/archive/${VELOX_cudf_COMMIT}.tar.gz")
 velox_resolve_dependency_url(cudf)

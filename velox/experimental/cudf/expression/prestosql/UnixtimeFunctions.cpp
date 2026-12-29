@@ -26,6 +26,7 @@
 #include <cudf/column/column_view.hpp>
 #include <cudf/column/scalar_column_view.hpp>
 #include <cudf/transform.hpp>
+#include <cudf/udf.hpp>
 #include <cudf/utilities/error.hpp>
 
 #include <cuda/memory_resource>
@@ -77,7 +78,8 @@ std::unique_ptr<cudf::numeric_scalar<int64_t>> makeTicksPerSecondScalar(
 // Runs a CUDA UDF of the form f(out, value, ticksPerSecond) over one column,
 // with the tick count of one second broadcast as the second argument.
 std::unique_ptr<cudf::column> transformWithTicksPerSecond(
-    std::string_view udf,
+    std::string_view symbol,
+    const char* udf,
     cudf::column_view input,
     const cudf::numeric_scalar<int64_t>& ticksPerSecond,
     cudf::data_type outputType,
@@ -97,11 +99,10 @@ std::unique_ptr<cudf::column> transformWithTicksPerSecond(
       outputType,
       cudf::output_nullability::PRESERVE,
   }};
+  const auto fragment = cudf::compile_cuda_to_lto_ir(udf);
+  const auto fragmentView = fragment.view();
   auto transformed = cudf::transform(
-      std::string{udf},
-      cudf::udf_source_type::CUDA,
-      cudf::null_aware::NO,
-      std::nullopt,
+      cudf::transform_udf{symbol, {&fragmentView, 1}},
       transformInputs,
       transformOutputs,
       {},
@@ -115,8 +116,10 @@ std::unique_ptr<cudf::column> transformWithTicksPerSecond(
 // scales its millisecond result to the unit.
 // TODO: Reuse fromUnixtime() and toUnixtime() from a compiled kernel once
 // DateTimeImpl.h builds under nvcc (#17266), and drop these copies.
-constexpr std::string_view kFromUnixtimeUdf = R"***(
-__device__ cudf::errc velox_from_unixtime(
+constexpr const char* kFromUnixtimeUdf = R"***(
+#include <cudf/udf_includes.hpp>
+#pragma nv_hdrstop
+extern "C" __device__ cudf::errc velox_from_unixtime(
     int64_t* out, double unixtime, int64_t ticksPerSecond) {
   constexpr int64_t kMaxMillis = 9'223'372'036'854'775'807LL;
   constexpr int64_t kMinMillis = -kMaxMillis - 1;
@@ -155,8 +158,10 @@ __device__ cudf::errc velox_from_unixtime(
 // Repeats toUnixtime() in velox/functions/prestosql/DateTimeImpl.h: the floor
 // of the seconds plus the non-negative nanoseconds, added as doubles in that
 // order so the result agrees with the CPU to the last bit.
-constexpr std::string_view kToUnixtimeUdf = R"***(
-__device__ void velox_to_unixtime(
+constexpr const char* kToUnixtimeUdf = R"***(
+#include <cudf/udf_includes.hpp>
+#pragma nv_hdrstop
+extern "C" __device__ cudf::errc velox_to_unixtime(
     double* out, int64_t ticks, int64_t ticksPerSecond) {
   int64_t seconds = ticks / ticksPerSecond;
   int64_t subSecondTicks = ticks % ticksPerSecond;
@@ -168,6 +173,7 @@ __device__ void velox_to_unixtime(
   double result = static_cast<double>(seconds);
   result += static_cast<double>(nanos) / 1'000'000'000.0;
   *out = result;
+  return cudf::errc::SUCCESS;
 }
 )***";
 
@@ -200,6 +206,7 @@ ColumnOrView FromUnixtimeFunction::eval(
   std::unique_ptr<cudf::column> ticks;
   try {
     ticks = transformWithTicksPerSecond(
+        "velox_from_unixtime",
         kFromUnixtimeUdf,
         asView(inputColumns[0]),
         *ticksPerSecond_,
@@ -256,6 +263,7 @@ ColumnOrView ToUnixtimeFunction::eval(
   // A timestamp column that a reader produced can carry a unit other than the
   // configured one, so the tick count of a second follows the column.
   return transformWithTicksPerSecond(
+      "velox_to_unixtime",
       kToUnixtimeUdf,
       cudf::bit_cast(input, cudf::data_type{cudf::type_id::INT64}),
       *ticksPerSecond_[unitIndex(input.type())],
